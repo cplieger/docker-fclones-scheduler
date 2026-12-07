@@ -48,14 +48,14 @@ RUN VERSION="${FCLONES_REF#v}" && \
     if [ "$ARCH" = "amd64" ]; then \
       url="https://github.com/pkolaczk/fclones/releases/download/${FCLONES_REF}/fclones-${VERSION}-linux-musl-x86_64.tar.gz" && \
       provenance="download_url=${url}&checksum=sha256:${FCLONES_SHA256_AMD64}" && \
-      curl -fsSL --connect-timeout 10 --max-time 120 --retry 3 --retry-delay 5 -o /tmp/fclones.tar.gz "$url" && \
+      curl -fsSL --connect-timeout 10 --max-time 120 --retry 3 --retry-all-errors --retry-delay 5 -o /tmp/fclones.tar.gz "$url" && \
       { printf '%s  /tmp/fclones.tar.gz\n' "${FCLONES_SHA256_AMD64}" | sha256sum -c - || { \
         echo "fclones amd64 sha256 pin mismatch: fclones-${VERSION}-linux-musl-x86_64.tar.gz does not match FCLONES_SHA256_AMD64=${FCLONES_SHA256_AMD64}; a Renovate bump recomputes it from its repin marker, a hand bump must recompute it -- see CONTRIBUTING.md" >&2; \
         exit 1; \
       }; } && \
       tar xz --strip-components=3 -C /usr/local/bin -f /tmp/fclones.tar.gz && \
       rm -f /tmp/fclones.tar.gz && \
-      curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 --retry-delay 5 -o /tmp/fclones-LICENSE "https://raw.githubusercontent.com/pkolaczk/fclones/${FCLONES_REF}/LICENSE" && \
+      curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 --retry-all-errors --retry-delay 5 -o /tmp/fclones-LICENSE "https://raw.githubusercontent.com/pkolaczk/fclones/${FCLONES_REF}/LICENSE" && \
       { printf '%s  /tmp/fclones-LICENSE\n' "${FCLONES_LICENSE_SHA256}" | sha256sum -c - || { \
         echo "fclones LICENSE sha256 pin mismatch: ${FCLONES_REF}/LICENSE does not match FCLONES_LICENSE_SHA256=${FCLONES_LICENSE_SHA256}; a Renovate bump recomputes it from its repin marker, a hand bump must recompute it -- see CONTRIBUTING.md" >&2; \
         exit 1; \
