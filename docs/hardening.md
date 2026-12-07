@@ -10,7 +10,7 @@ The `scan` command reaches the main process through a socket at `/tmp/fclones-sc
 
 `FCLONES_ACTION` must be `group`, `link`, `remove` or `dedupe`. `--transform`, `--in-place` and `--no-copy` are refused in `FCLONES_ARGS`, `FCLONES_ACTION_ARGS` and `FCLONES_SCAN_PATHS`, because `--transform` runs a command and the other two change files in place. Set `ALLOW_UNSAFE_ARGS=true` only when you need one of these options, such as `--transform` for content-aware deduplication.
 
-The container sets `--cache` and the report format itself, so `--cache`, `-f` and `--format` are refused in `FCLONES_ARGS` whatever `ALLOW_UNSAFE_ARGS` says. A word that is not a flag or a flag's value is refused too, because fclones would read it as one more folder to scan. `link`, `remove` and `dedupe` would then change files outside `FCLONES_SCAN_PATHS`.
+The container sets `--cache` and the report format itself, so `--cache`, `-f` and `--format` are refused in `FCLONES_ARGS` whatever `ALLOW_UNSAFE_ARGS` says. A word that is not a flag or a flag's value is refused too, because fclones would read it as one more folder to scan. Which flags take a value comes from the pinned fclones `--help`, so an option it does not list and `--` are refused as well. `link`, `remove` and `dedupe` would then change files outside `FCLONES_SCAN_PATHS`.
 
 Options reach fclones as a list of arguments with no shell to expand them. The output the container captures from fclones is capped at 1 MB per stream, and the scan report is read as a stream, so memory stays bounded whatever the size of the report. A report that cannot be read fails the run.
 

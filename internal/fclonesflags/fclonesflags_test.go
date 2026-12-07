@@ -49,7 +49,7 @@ func TestInventory_realHelpEqualsSnapshot(t *testing.T) {
 		t.Errorf("inventory(committed help) differs from flags.txt: added %q, removed %q; regenerate both with %s",
 			added, removed, regenHint)
 	}
-	for _, e := range []string{"fclones --progress", "group --transform", "group -.", "link --priority", "dedupe --dry-run"} {
+	for _, e := range []string{"fclones --progress=<VAL>", "group --transform <COMMAND>", "group -.", "link --priority <PRIORITY>", "dedupe --dry-run"} {
 		if _, found := slices.BinarySearch(want, e); !found {
 			t.Errorf("Snapshot() lacks %q", e)
 		}
@@ -62,11 +62,14 @@ func TestOptions(t *testing.T) {
 		name, help string
 		want       []string
 	}{
-		{"short and long", "  -o, --output <PATH>\n", []string{"--output", "-o"}},
+		{"short and long", "  -o, --output <PATH>\n", []string{"--output <PATH>", "-o <PATH>"}},
+		{"short and long without operand", "  -s, --soft\n", []string{"--soft", "-s"}},
+		{"long only with operand", "      --name <PATTERN>  Match names\n", []string{"--name <PATTERN>"}},
+		{"repeated operand", "  -p <PATH>...\n", []string{"-p <PATH>..."}},
 		{"long only beside shorts", "      --stdin\n", []string{"--stdin"}},
 		{"long only at column 2", "  --stdin\n", []string{"--stdin"}},
-		{"value after equals", "      --progress=<VAL>  Override progress\n", []string{"--progress"}},
-		{"optional value", "      --color[=<WHEN>]\n", []string{"--color"}},
+		{"value after equals", "      --progress=<VAL>  Override progress\n", []string{"--progress=<VAL>"}},
+		{"optional value", "      --color[=<WHEN>]\n", []string{"--color[=<WHEN>]"}},
 		{"punctuation short", "  -., --hidden\n", []string{"--hidden", "-."}},
 		{"digit short", "  -1, --one-fs\n", []string{"--one-fs", "-1"}},
 		{"short only", "  -V\n", []string{"-V"}},
@@ -232,7 +235,7 @@ func bullets(entries []string) string {
 
 func writeGolden(t *testing.T, entries []string, texts map[string]string) {
 	t.Helper()
-	header := "Options of the pinned fclones, one \"<command> <flag>\" per line, read from its --help.\n" +
+	header := "Options of the pinned fclones, one \"<command> <flag>[<operand>]\" per line, read from its --help.\n" +
 		"Generated; regenerate with: " + regenHint
 	if err := os.WriteFile("flags.txt", []byte(formatList(header, entries)), 0o600); err != nil {
 		t.Fatal(err)

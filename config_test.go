@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -32,7 +34,7 @@ func TestLoadConfig(t *testing.T) {
 	setCleanFclonesEnv(t)
 	t.Setenv("SCAN_INTERVAL", "1h")
 	t.Setenv("FCLONES_SCAN_PATHS", "/data")
-	t.Setenv("FCLONES_ARGS", "--min-size 1024")
+	t.Setenv("FCLONES_ARGS", "--min 1024")
 	t.Setenv("FCLONES_ACTION", "dedupe")
 	t.Setenv("FCLONES_ACTION_ARGS", "--rf-over 1")
 
@@ -50,8 +52,8 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.ScanPath != "/data" {
 		t.Errorf("ScanPath = %q, want %q", cfg.ScanPath, "/data")
 	}
-	if cfg.Args != "--min-size 1024" {
-		t.Errorf("Args = %q, want %q", cfg.Args, "--min-size 1024")
+	if cfg.Args != "--min 1024" {
+		t.Errorf("Args = %q, want %q", cfg.Args, "--min 1024")
 	}
 	if cfg.Action != actionDedupe {
 		t.Errorf("Action = %q, want %q", cfg.Action, actionDedupe)
@@ -179,7 +181,7 @@ func TestLoadConfigAllowUnsafeCaseInsensitive(t *testing.T) {
 	setCleanFclonesEnv(t)
 	// --transform's command is quoted so it stays ONE token; unquoted, clap
 	// would read the trailing words as separate input paths.
-	t.Setenv("FCLONES_ACTION_ARGS", "--transform 'exiv2 -d a $IN'")
+	t.Setenv("FCLONES_ARGS", "--transform 'exiv2 -d a $IN'")
 	t.Setenv("ALLOW_UNSAFE_ARGS", "TRUE")
 
 	cfg, err := loadConfig()
@@ -187,8 +189,8 @@ func TestLoadConfigAllowUnsafeCaseInsensitive(t *testing.T) {
 		t.Fatalf("loadConfig: %v", err)
 	}
 
-	if cfg.ActionArgs != "--transform 'exiv2 -d a $IN'" {
-		t.Errorf("ActionArgs = %q, want the --transform flag accepted with ALLOW_UNSAFE=TRUE", cfg.ActionArgs)
+	if cfg.Args != "--transform 'exiv2 -d a $IN'" {
+		t.Errorf("Args = %q, want the --transform flag accepted with ALLOW_UNSAFE=TRUE", cfg.Args)
 	}
 }
 
@@ -301,8 +303,11 @@ func TestLoadConfigErrorOnInvalidAction(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid action")
 	}
-	if !strings.Contains(err.Error(), "invalid action") {
-		t.Errorf("error = %q, want to contain 'invalid action'", err)
+	if !strings.Contains(err.Error(), "invalid FCLONES_ACTION") {
+		t.Errorf("error = %q, want to contain 'invalid FCLONES_ACTION'", err)
+	}
+	if strings.Contains(err.Error(), "shell") {
+		t.Errorf("error = %q carries the rejected value", err)
 	}
 }
 
@@ -432,31 +437,191 @@ func TestLoadConfigScanTimeoutNonPositive(t *testing.T) {
 		if !strings.Contains(err.Error(), "invalid SCAN_TIMEOUT") {
 			t.Errorf("error = %q, want to contain 'invalid SCAN_TIMEOUT'", err)
 		}
-		// The value parsed, so the message names the duration itself, not a
-		// rune literal (%q on a time.Duration renders one).
-		if !strings.Contains(err.Error(), `"-1h0m0s"`) {
-			t.Errorf("error = %q, want it to quote the rejected duration -1h0m0s", err)
+		if strings.Contains(err.Error(), "-1h") {
+			t.Errorf("error = %q carries the rejected value", err)
 		}
 	})
 }
 
-// TestLoadConfigInvalidScanTimeoutQuotesTheTrimmedValue pins that the
-// diagnostic names the value the parser saw (trimmed), not the untrimmed
-// os.Getenv read.
-func TestLoadConfigInvalidScanTimeoutQuotesTheTrimmedValue(t *testing.T) {
-	setCleanFclonesEnv(t)
-	t.Setenv("SCAN_TIMEOUT", "  5x\t")
+// TestLoadConfigRejectedValuesStayOutOfErrorsAndLogs pins that a rejected
+// setting is named by its key, or an argument by its position, never by what
+// was set: an operator can paste a credential into the wrong variable, and
+// the startup error and its log records reach the log (rule 10.2). Each case
+// pins the one record the value leaves, by message, level and its whole key
+// set, so a value restored under any key fails, and pins the refusal or the
+// fallback the value leads to. leak lists every spelling of the value a
+// record could carry: a parsed duration renders differently from its input.
+func TestLoadConfigRejectedValuesStayOutOfErrorsAndLogs(t *testing.T) {
+	const canary = "pasted-credential-canary"
+	refused := []string{"env", "position", "remedy", logKeyOutcome}
+	for _, tc := range []struct {
+		env, value, msg string
+		leak            []string
+		keys            []string          // every attribute key the record carries
+		attrs           map[string]string // exact rendered values among keys
+		level           slog.Level
+		wantErr         string // "" means the start goes on, at the default
+	}{
+		{
+			env: "SCAN_TIMEOUT", value: canary, msg: "invalid SCAN_TIMEOUT", level: slog.LevelError,
+			keys: []string{logKeyOutcome, "error"}, wantErr: errInvalidScanTimeout.Error(),
+		},
+		{
+			env: "SCAN_TIMEOUT", value: "-7h13m", leak: []string{"7h13m"}, msg: "invalid SCAN_TIMEOUT", level: slog.LevelError,
+			keys: []string{logKeyOutcome, "error"}, wantErr: errInvalidScanTimeout.Error(),
+		},
+		{
+			env: "SCAN_INTERVAL", value: canary, msg: "cannot parse interval, using default", level: slog.LevelWarn,
+			keys: []string{"want", "name", "default"}, attrs: map[string]string{"name": "SCAN_INTERVAL", "default": "3h0m0s"},
+		},
+		{
+			env: "SCAN_INTERVAL", value: "-41m", leak: []string{"41m"}, msg: "interval is negative, using default", level: slog.LevelWarn,
+			keys: []string{"want", "name", "default"}, attrs: map[string]string{"name": "SCAN_INTERVAL", "default": "3h0m0s"},
+		},
+		{
+			env: "FCLONES_ACTION", value: canary, msg: "invalid FCLONES_ACTION", level: slog.LevelError,
+			keys: []string{"want", logKeyOutcome}, wantErr: "invalid FCLONES_ACTION",
+		},
+		{
+			env: "FCLONES_SCAN_PATHS", value: `"` + canary + `\`, msg: "invalid argument syntax", level: slog.LevelError,
+			keys: []string{"env", "remedy", logKeyOutcome, "error", "byte"}, attrs: map[string]string{"byte": "1"},
+			wantErr: "invalid argument syntax in FCLONES_SCAN_PATHS",
+		},
+		{
+			env: "FCLONES_SCAN_PATHS", value: `"" ''`, leak: []string{`""`, `''`},
+			msg: "FCLONES_SCAN_PATHS resolved to no scan targets; fclones will have no path to scan", level: slog.LevelWarn,
+			keys: []string{"remedy"},
+		},
+		{
+			env: "FCLONES_ARGS", value: "--name '*.mp4' " + canary, msg: "positional argument not allowed", level: slog.LevelError,
+			keys: refused, attrs: map[string]string{"position": "3"}, wantErr: "argument 3 of FCLONES_ARGS",
+		},
+		{
+			env: "FCLONES_ARGS", value: "--hidden " + canary, msg: "positional argument not allowed", level: slog.LevelError,
+			keys: refused, attrs: map[string]string{"position": "2"}, wantErr: "argument 2 of FCLONES_ARGS",
+		},
+		{
+			env: "FCLONES_ARGS", value: "--hidden --" + canary, msg: "unknown fclones option", level: slog.LevelError,
+			keys: refused, attrs: map[string]string{"position": "2"}, wantErr: "argument 2 of FCLONES_ARGS",
+		},
+		{
+			env: "FCLONES_ARGS", value: "--cache=" + canary, msg: "wrapper-owned flag not allowed", level: slog.LevelError,
+			keys: append([]string{"flag"}, refused...), attrs: map[string]string{"flag": "--cache", "position": "1"},
+			wantErr: "argument 1 of FCLONES_ARGS",
+		},
+		{
+			env: "FCLONES_ARGS", value: "-f" + canary, msg: "wrapper-owned flag not allowed", level: slog.LevelError,
+			keys: append([]string{"flag"}, refused...), attrs: map[string]string{"flag": "-f", "position": "1"},
+			wantErr: "argument 1 of FCLONES_ARGS",
+		},
+		{
+			env: "FCLONES_ARGS", value: "--transform=" + canary, msg: "dangerous flag not allowed", level: slog.LevelError,
+			keys: append([]string{"flag"}, refused...), attrs: map[string]string{"flag": "--transform", "position": "1"},
+			wantErr: "dangerous flag --transform not allowed in FCLONES_ARGS at argument 1",
+		},
+		{
+			env: "FCLONES_ARGS", value: `--name "` + canary, msg: "invalid argument syntax", level: slog.LevelError,
+			keys: []string{"env", "remedy", logKeyOutcome, "error", "byte"}, attrs: map[string]string{"env": "FCLONES_ARGS", "byte": "8"},
+			wantErr: "invalid argument syntax in FCLONES_ARGS",
+		},
+		{
+			env: "FCLONES_ACTION_ARGS", value: canary + "\\", msg: "invalid argument syntax", level: slog.LevelError,
+			keys:    []string{"env", "remedy", logKeyOutcome, "error", "byte"},
+			attrs:   map[string]string{"env": "FCLONES_ACTION_ARGS", "byte": strconv.Itoa(len(canary) + 1)},
+			wantErr: "invalid argument syntax in FCLONES_ACTION_ARGS",
+		},
+	} {
+		t.Run(tc.env+"="+tc.value, func(t *testing.T) {
+			setCleanFclonesEnv(t)
+			t.Setenv(tc.env, tc.value)
+			rec := capture.Default(t)
+			leaks := append([]string{canary}, tc.leak...)
+			cfg, err := loadConfig()
 
-	_, err := loadConfig()
-	if err == nil {
-		t.Fatal("expected error for invalid scan timeout")
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("loadConfig error = %v, want the start to go on", err)
+			case tc.wantErr == "" && tc.env == "SCAN_INTERVAL" && (cfg.Interval != defaultInterval || cfg.Mode != modeBuiltin):
+				t.Errorf("SCAN_INTERVAL=%q gave %s %s, want the %s default in built-in mode", tc.value, cfg.Interval, cfg.Mode, defaultInterval)
+			case tc.wantErr != "" && err == nil:
+				t.Fatal("loadConfig accepted the value, want a refusal")
+			case tc.wantErr != "" && !strings.Contains(err.Error(), tc.wantErr):
+				t.Errorf("loadConfig error = %q, want it to contain %q", err, tc.wantErr)
+			}
+			if err != nil && containsAny(err.Error(), leaks) {
+				t.Errorf("error = %q carries the rejected value", err)
+			}
+
+			msg := capture.Message(tc.msg)
+			if n := rec.CountExact(tc.msg); n != 1 {
+				t.Fatalf("records %q = %d, want 1; messages: %q", tc.msg, n, rec.Messages())
+			}
+			if n := rec.CountLevel(tc.level, tc.msg); n != 1 {
+				t.Errorf("record %q at %s = %d, want 1", tc.msg, tc.level, n)
+			}
+			for _, r := range rec.Records() {
+				if r.Message != tc.msg {
+					continue
+				}
+				var keys []string
+				r.Attrs(func(a slog.Attr) bool {
+					keys = append(keys, a.Key)
+					return true
+				})
+				if !slices.Equal(slices.Sorted(slices.Values(keys)), slices.Sorted(slices.Values(tc.keys))) {
+					t.Errorf("record %q keys = %q, want %q", tc.msg, keys, tc.keys)
+				}
+			}
+			for key, want := range tc.attrs {
+				if got, _ := rec.AttrValueExact(msg, capture.AttrName(key)); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+			for _, r := range rec.Records() {
+				if containsAny(r.Message, leaks) {
+					t.Errorf("message %q carries the rejected value", r.Message)
+				}
+				r.Attrs(func(a slog.Attr) bool {
+					if containsAny(a.Value.String(), leaks) {
+						t.Errorf("record %q attribute %s = %q carries the rejected value", r.Message, a.Key, a.Value)
+					}
+					return true
+				})
+			}
+		})
 	}
-	if !strings.Contains(err.Error(), `"5x"`) {
-		t.Errorf("error = %q, want it to quote the trimmed value \"5x\"", err)
+}
+
+// TestSetupLogger_rejectedLevelStaysOutOfStderr pins the LOG_LEVEL fallback
+// record. setupLogger installs its own handler on os.Stderr, so stderr is
+// read instead of a recorder.
+func TestSetupLogger_rejectedLevelStaysOutOfStderr(t *testing.T) {
+	const canary = "pasted-credential-canary"
+	capture.SwapDefault(t, slog.Default())
+	t.Setenv("LOG_LEVEL", canary)
+	out := stderrOf(t, setupLogger)
+	var line string
+	for l := range strings.Lines(out) {
+		if strings.Contains(l, `msg="unrecognized LOG_LEVEL, defaulting to info"`) {
+			line = l
+		}
 	}
-	if strings.Contains(err.Error(), `"  5x`) {
-		t.Errorf("error = %q, still quotes the untrimmed environment value", err)
+	if line == "" {
+		t.Fatalf("stderr = %q, want the unrecognized LOG_LEVEL warning", out)
 	}
+	if want := `level=WARN msg="unrecognized LOG_LEVEL, defaulting to info" want="debug, info, warn or error"`; !strings.Contains(line, want) {
+		t.Errorf("warning = %q, want it to contain %q", line, want)
+	}
+	if strings.Contains(out, canary) {
+		t.Errorf("stderr carries the rejected value: %q", out)
+	}
+	if !slog.Default().Enabled(t.Context(), slog.LevelInfo) || slog.Default().Enabled(t.Context(), slog.LevelDebug) {
+		t.Error("unrecognized LOG_LEVEL did not fall back to info")
+	}
+}
+
+func containsAny(s string, subs []string) bool {
+	return slices.ContainsFunc(subs, func(sub string) bool { return strings.Contains(s, sub) })
 }
 
 // --- Tests: parseAction ---
@@ -489,8 +654,8 @@ func TestParseAction(t *testing.T) {
 			if err == nil {
 				t.Errorf("parseAction(%q): expected error", input)
 			}
-			if err != nil && !strings.Contains(err.Error(), "invalid action") {
-				t.Errorf("parseAction(%q) error = %q, want to contain 'invalid action'", input, err)
+			if err != nil && !strings.Contains(err.Error(), "invalid FCLONES_ACTION") {
+				t.Errorf("parseAction(%q) error = %q, want to contain 'invalid FCLONES_ACTION'", input, err)
 			}
 		}
 	})

@@ -1,7 +1,8 @@
 // Package fclonesflags reads the options an fclones binary accepts from its
-// --help output and holds the committed set the wrapper's argument gates were
-// reviewed against (flags.txt). The image build compares the two, so a new
-// fclones release that adds or removes an option stops the build until the
+// --help output, each with the operand it prints, and holds the committed set
+// the wrapper's argument gates were reviewed against (flags.txt). The image
+// build compares the two, so a new fclones release that adds or removes an
+// option, or changes whether one reads a value, stops the build until the
 // option is reviewed.
 package fclonesflags
 
@@ -22,19 +23,42 @@ var snapshot string
 
 // clap prints an option entry at column 2 (a short flag, optionally followed
 // by its long form, or a long flag when no option has a short one) or at
-// column 6 (a long-only flag beside short ones). Wrapped description lines
-// start deeper, so a "--name" quoted in a description never matches.
-var optionLine = regexp.MustCompile(`^ {2}(?:(-[^\s,-])(?:, (--[A-Za-z0-9][A-Za-z0-9-]*))?|(?: {4})?(--[A-Za-z0-9][A-Za-z0-9-]*))(?:[ =\[]|$)`)
+// column 6 (a long-only flag beside short ones), then its operand: " <VAL>"
+// for a value in the next word or attached, "=<VAL>" or "[=<VAL>]" for one
+// that must be attached. Wrapped description lines start deeper, so a
+// "--name" quoted in a description never matches.
+var optionLine = regexp.MustCompile(`^ {2}(?:(-[^\s,-])(?:, (--[A-Za-z0-9][A-Za-z0-9-]*))?|(?: {4})?(--[A-Za-z0-9][A-Za-z0-9-]*))( <[^>]+>(?:\.\.\.)?|=<[^>]+>|\[=<[^>]+>\])?(?:\s|$)`)
 
 var commandLine = regexp.MustCompile(`^ {2}([a-z][a-z0-9-]*)(?:\s|$)`)
 
-// Snapshot returns the committed "<command> <flag>" entries, sorted.
+// Snapshot returns the committed "<command> <flag>[<operand>]" entries,
+// sorted.
 func Snapshot() []string {
 	return parseList(snapshot)
 }
 
-// parseList reads "<command> <flag>" entries one per line, skipping blank
-// lines and "#" comments, and returns them sorted and deduplicated.
+// Options returns every flag spelling the committed snapshot lists for
+// command, mapped to whether the flag reads its value from the next word
+// when the value is not attached to it. It is empty for a command the
+// snapshot does not list.
+func Options(command string) map[string]bool {
+	opts := map[string]bool{}
+	for _, entry := range Snapshot() {
+		cmd, option, _ := strings.Cut(entry, " ")
+		if cmd != command {
+			continue
+		}
+		flag, operand, separate := strings.Cut(option, " ")
+		flag, _, _ = strings.Cut(flag, "=")
+		flag, _, _ = strings.Cut(flag, "[")
+		opts[flag] = separate && operand != ""
+	}
+	return opts
+}
+
+// parseList reads "<command> <flag>[<operand>]" entries one per line,
+// skipping blank lines and "#" comments, and returns them sorted and
+// deduplicated.
 func parseList(text string) []string {
 	var entries []string
 	for line := range strings.Lines(text) {
@@ -62,7 +86,8 @@ func formatList(header string, entries []string) string {
 }
 
 // options returns every flag spelling (short and long) listed in one help
-// text, sorted and deduplicated. A "--flag=<VAL>" entry yields "--flag".
+// text with the operand clap prints after it, sorted and deduplicated:
+// "-d, --depth <NUMBER>" yields "--depth <NUMBER>" and "-d <NUMBER>".
 func options(help string) []string {
 	var flags []string
 	for line := range strings.Lines(help) {
@@ -70,9 +95,10 @@ func options(help string) []string {
 		if m == nil {
 			continue
 		}
-		for _, f := range m[1:] {
+		operand := m[4]
+		for _, f := range m[1:4] {
 			if f != "" {
-				flags = append(flags, f)
+				flags = append(flags, f+operand)
 			}
 		}
 	}
@@ -105,7 +131,7 @@ func commands(help string) []string {
 type helpFunc func(args ...string) (string, error)
 
 // inventory reads the top-level help and the help of every subcommand it
-// lists and returns the "<command> <flag>" entries, sorted. It fails when the
+// lists and returns the "<command> <flag>[<operand>]" entries, sorted. It fails when the
 // top-level help lists no subcommand or a help text lists no option, because
 // either means the help format changed and an empty result would hide it.
 func inventory(help helpFunc) ([]string, error) {

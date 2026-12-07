@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"log/slog"
@@ -400,5 +401,75 @@ func TestNextRunGauge(t *testing.T) {
 	m.setNextRun(start.Add(6 * time.Hour))
 	if got, want := gauge(t, reg, "next_run_timestamp_seconds"), float64(start.Add(6*time.Hour).Unix()); got != want {
 		t.Errorf("next_run_timestamp_seconds after setNextRun(start+6h) = %v, want %v", got, want)
+	}
+}
+
+// TestServeOps_namesTheFailingSetting pins the setting attribute of the
+// refusal to the variable that failed: ALLOWED_HOSTS when the host list has
+// an entry no Host can match (ListenOps refuses it before binding), and
+// METRICS_LISTEN_ADDR when the address cannot be bound. The record carries
+// exactly setting, outcome and error, and no refused value reaches the
+// app-owned attributes (rule 10.2). The error a bind failure returns is
+// httpserver's and quotes the address; the host-list error names positions
+// only, so it is held to the rule too.
+func TestServeOps_namesTheFailingSetting(t *testing.T) {
+	const canary = "canary-9d1e-secret"
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = taken.Close() })
+	tests := []struct {
+		name, addr, wantSetting string
+		hosts                   []string
+		errIsLibraryOwned       bool
+	}{
+		{"host list refused", "", "ALLOWED_HOSTS", []string{"fclones.lan", "https://" + canary + "/"}, false},
+		{"address taken", taken.Addr().String(), "METRICS_LISTEN_ADDR", nil, true},
+		{"address malformed", canary + ":port", "METRICS_LISTEN_ADDR", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := capture.Default(t)
+			addr := cmp.Or(tt.addr, freeAddr(t))
+			st := health.NewStatus()
+			cfg := &config{Action: actionLink, MetricsListenAddr: addr, AllowedHosts: tt.hosts}
+			reg, _ := newReporter(cfg, st)
+
+			stop, err := serveOps(t.Context(), cfg, reg, newHealthz(st, cfg))
+			if err == nil {
+				stop()
+				t.Fatalf("serveOps(%q, hosts %q) = nil error, want a refusal", addr, tt.hosts)
+			}
+			const msg = "cannot start the ops listener; refusing to start"
+			if n := rec.CountExact(msg); n != 1 {
+				t.Fatalf("%q records = %d, want 1; records: %q", msg, n, rec.Messages())
+			}
+			if got := rec.CountLevel(slog.LevelError, msg); got != 1 {
+				t.Errorf("%q at ERROR = %d, want 1", msg, got)
+			}
+			if got, _ := rec.AttrValueExact(msg, "setting"); got != tt.wantSetting {
+				t.Errorf("setting = %q, want %q", got, tt.wantSetting)
+			}
+			if got, _ := rec.AttrValueExact(msg, logKeyOutcome); got != "config_error" {
+				t.Errorf("%s = %q, want config_error", logKeyOutcome, got)
+			}
+			for _, r := range rec.Records() {
+				if r.Message != msg {
+					continue
+				}
+				var keys []string
+				r.Attrs(func(a slog.Attr) bool {
+					keys = append(keys, a.Key)
+					if (a.Key != "error" || !tt.errIsLibraryOwned) && strings.Contains(a.Value.String(), canary) {
+						t.Errorf("refusal attribute %s = %q carries the refused value", a.Key, a.Value)
+					}
+					return true
+				})
+				if want := []string{"setting", logKeyOutcome, "error"}; !slices.Equal(keys, want) {
+					t.Errorf("refusal keys = %q, want %q", keys, want)
+				}
+			}
+		})
 	}
 }

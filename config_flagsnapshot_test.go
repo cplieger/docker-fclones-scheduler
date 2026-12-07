@@ -16,8 +16,10 @@ func TestArgumentGates_nameRealFclonesFlags(t *testing.T) {
 	t.Parallel()
 	known := map[string]bool{}
 	for _, entry := range fclonesflags.Snapshot() {
-		_, flag, _ := strings.Cut(entry, " ")
-		known[flag] = true
+		cmd, _, _ := strings.Cut(entry, " ")
+		for flag := range fclonesflags.Options(cmd) {
+			known[flag] = true
+		}
 	}
 	if len(known) == 0 {
 		t.Fatal("fclonesflags.Snapshot() is empty")

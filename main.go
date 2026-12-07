@@ -47,7 +47,9 @@ func dispatch() int {
 		return runClient(socketPath)
 	default:
 		setupLogger()
-		slog.Error("unknown subcommand", "command", cmd, logKeyOutcome, "bad_subcommand", "valid", "scan, health")
+		// Named by position, never by its text: a secret expansion can land in
+		// the command slot.
+		slog.Error("unknown subcommand", "position", 1, logKeyOutcome, "bad_subcommand", "valid", "daemon, scan, health")
 		return 2
 	}
 }

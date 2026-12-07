@@ -8,13 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cplieger/docker-fclones-scheduler/internal/args"
+	"github.com/cplieger/docker-fclones-scheduler/internal/fclonesflags"
 	"github.com/cplieger/go/envx/v2"
 	"github.com/cplieger/go/httpserver/v2"
 	"github.com/cplieger/go/scheduler/v2"
@@ -97,7 +100,7 @@ func parseAction(s string) (action, error) {
 	for i, a := range validActions {
 		names[i] = string(a)
 	}
-	return "", fmt.Errorf("invalid action %q (allowed: %s)", s, strings.Join(names, ", "))
+	return "", fmt.Errorf("invalid FCLONES_ACTION (allowed: %s)", strings.Join(names, ", "))
 }
 
 var _ fmt.Stringer = action("")
@@ -141,22 +144,19 @@ func setupLogger() {
 	level, recognized := slogx.ParseLevel(raw, slog.LevelInfo)
 	slogx.Setup(slogx.Options{Level: level})
 	if !recognized {
-		slog.Warn("unrecognized LOG_LEVEL, defaulting to info", "value", raw)
+		slog.Warn("unrecognized LOG_LEVEL, defaulting to info", "want", "debug, info, warn or error")
 	}
 }
 
 // --- Environment ---
 
-// rejectedValue returns the exact string an envx parse failed on, or "" when
-// err is not an envx parse error. Carries the value off the error rather
-// than re-reading the environment: os.Getenv returns it UNTRIMMED, which
-// could mismatch the parse error's value.
-func rejectedValue(err error) string {
-	if perr, ok := errors.AsType[*envx.ParseError](err); ok {
-		return perr.Value
-	}
-	return ""
-}
+// envFclonesArgs is the setting whose options go to the scan.
+const envFclonesArgs = "FCLONES_ARGS"
+
+// errInvalidScanTimeout names SCAN_TIMEOUT and the form it wants, never the
+// value: an operator can paste a credential into the wrong variable, and
+// this error and its log record reach the log.
+var errInvalidScanTimeout = errors.New("invalid SCAN_TIMEOUT: want zero (no timeout) or a positive Go duration such as 12h")
 
 // loadScanTimeout reads SCAN_TIMEOUT via envx.DurationStrict, defaulting to
 // defaultScanTimeout when unset. Zero disables the per-phase deadline. A
@@ -165,17 +165,15 @@ func rejectedValue(err error) string {
 func loadScanTimeout() (time.Duration, error) {
 	scanTimeout, ok, err := envx.DurationStrict("SCAN_TIMEOUT")
 	if err != nil {
-		raw := rejectedValue(err)
-		slog.Error("invalid SCAN_TIMEOUT", "value", raw, logKeyOutcome, "config_error", "error", err)
-		return 0, fmt.Errorf("invalid SCAN_TIMEOUT %q: %w", raw, err)
+		slog.Error("invalid SCAN_TIMEOUT", logKeyOutcome, "config_error", "error", errInvalidScanTimeout)
+		return 0, errInvalidScanTimeout
 	}
 	if !ok {
 		return defaultScanTimeout, nil
 	}
 	if scanTimeout < 0 {
-		slog.Error("invalid SCAN_TIMEOUT",
-			"value", scanTimeout.String(), logKeyOutcome, "config_error", "error", "must be zero (no timeout) or a positive duration")
-		return 0, fmt.Errorf("invalid SCAN_TIMEOUT %q: must be zero (no timeout) or positive", scanTimeout.String())
+		slog.Error("invalid SCAN_TIMEOUT", logKeyOutcome, "config_error", "error", errInvalidScanTimeout)
+		return 0, errInvalidScanTimeout
 	}
 	return scanTimeout, nil
 }
@@ -184,14 +182,14 @@ func loadConfig() (config, error) {
 	actionStr := cmp.Or(envx.String("FCLONES_ACTION"), string(actionGroup))
 	parsedAction, parseErr := parseAction(actionStr)
 	if parseErr != nil {
-		slog.Error("invalid FCLONES_ACTION", "action", actionStr, logKeyOutcome, "config_error", "error", parseErr)
+		slog.Error("invalid FCLONES_ACTION", "want", "group, remove, link or dedupe", logKeyOutcome, "config_error")
 		return config{}, parseErr
 	}
 
 	scanPaths := cmp.Or(envx.String("FCLONES_SCAN_PATHS"), scanDir)
-	argsStr := envx.String("FCLONES_ARGS")
+	argsStr := envx.String(envFclonesArgs)
 	actionArgs := envx.String("FCLONES_ACTION_ARGS")
-	if err := validateArgEnvs(argsStr, actionArgs, scanPaths); err != nil {
+	if err := validateArgEnvs(argsStr, actionArgs, scanPaths, parsedAction); err != nil {
 		return config{}, err
 	}
 
@@ -199,7 +197,7 @@ func loadConfig() (config, error) {
 	// scan target is obvious at startup rather than a cryptic exec error.
 	if parsed, perr := args.Parse(scanPaths); perr == nil && len(parsed) == 0 {
 		slog.Warn("FCLONES_SCAN_PATHS resolved to no scan targets; fclones will have no path to scan",
-			"value", scanPaths)
+			"remedy", "set FCLONES_SCAN_PATHS to at least one directory to scan, such as "+scanDir)
 	}
 
 	scanTimeout, timeoutErr := loadScanTimeout()
@@ -229,7 +227,10 @@ func loadConfig() (config, error) {
 // or negative value falls back to defaultInterval in built-in mode.
 func parseInterval(raw string) (interval time.Duration, mode runMode) {
 	s := scheduler.ParseInterval(raw, defaultInterval,
-		scheduler.WithZeroAsOnce(true), scheduler.WithName("SCAN_INTERVAL"))
+		scheduler.WithZeroAsOnce(true), scheduler.WithName("SCAN_INTERVAL"),
+		scheduler.WithRedactedValue(true),
+		scheduler.WithIntervalLogger(slog.Default().With("want",
+			"a positive Go duration such as 3h, 0 (run once), off or disabled (scans triggered with the scan command only)")))
 	switch s.Mode {
 	case scheduler.ModeExternal:
 		return s.Interval, modeExternal
@@ -265,23 +266,30 @@ var wrapperOwnedFlags = []string{"--format", "--cache"}
 // wrapperOwnedFlags) in FCLONES_ARGS so a user config cannot silently break
 // the report contract or redirect the shared cache.
 func rejectWrapperOwnedArgs(raw string) error {
-	parsed, err := parseArgString(raw, "FCLONES_ARGS")
+	parsed, err := parseArgString(raw, envFclonesArgs)
 	if err != nil {
 		return err
 	}
-	for _, arg := range parsed {
+	for i, arg := range parsed {
 		lower := strings.ToLower(arg)
-		owned := strings.HasPrefix(lower, "-f") && !strings.HasPrefix(lower, "--")
+		// The refusal names the flag from this list, never the argument as
+		// written, so a value glued onto it (-fjson, --cache=...) stays out of
+		// the log.
+		owned := ""
+		if strings.HasPrefix(lower, "-f") && !strings.HasPrefix(lower, "--") {
+			owned = "-f"
+		}
 		for _, flag := range wrapperOwnedFlags {
 			if lower == flag || strings.HasPrefix(lower, flag+"=") {
-				owned = true
+				owned = flag
 				break
 			}
 		}
-		if owned {
+		if owned != "" {
 			slog.Error("wrapper-owned flag not allowed",
-				"flag", arg, "env", "FCLONES_ARGS", logKeyOutcome, "config_error")
-			return fmt.Errorf("wrapper-owned flag %q not allowed in FCLONES_ARGS (the wrapper sets --cache and -f json itself)", arg)
+				"flag", owned, "position", i+1, "env", envFclonesArgs,
+				"remedy", "remove it; the wrapper sets --cache and -f json itself", logKeyOutcome, "config_error")
+			return fmt.Errorf("argument %d of FCLONES_ARGS is the wrapper-owned flag %s, which is not allowed (the wrapper sets --cache and -f json itself)", i+1, owned)
 		}
 	}
 	return nil
@@ -291,7 +299,7 @@ func rejectWrapperOwnedArgs(raw string) error {
 // fclones arguments. Only the dangerous-flag denylist is relaxed by
 // ALLOW_UNSAFE_ARGS; the wrapper-owned and positional-token checks are
 // contracts, not safety guardrails, so they hold in both modes.
-func validateArgEnvs(argsStr, actionArgs, scanPaths string) error {
+func validateArgEnvs(argsStr, actionArgs, scanPaths string, a action) error {
 	// ALLOW_UNSAFE_ARGS accepts only the exact spelling "true"
 	// (case-insensitive), not envx.Bool's tolerant 1/yes/on set, since it
 	// disables command-injection guardrails.
@@ -301,7 +309,7 @@ func validateArgEnvs(argsStr, actionArgs, scanPaths string) error {
 			"env", "ALLOW_UNSAFE_ARGS")
 	}
 	for _, p := range []struct{ raw, env string }{
-		{argsStr, "FCLONES_ARGS"},
+		{argsStr, envFclonesArgs},
 		{actionArgs, "FCLONES_ACTION_ARGS"},
 		{scanPaths, "FCLONES_SCAN_PATHS"},
 	} {
@@ -321,38 +329,112 @@ func validateArgEnvs(argsStr, actionArgs, scanPaths string) error {
 	}
 
 	for _, p := range []struct{ raw, env string }{
-		{argsStr, "FCLONES_ARGS"},
+		{argsStr, envFclonesArgs},
 		{actionArgs, "FCLONES_ACTION_ARGS"},
 	} {
-		if err := rejectPositionalArgs(p.raw, p.env); err != nil {
+		opts, helpCmd := operandOptions(p.env, a)
+		if err := rejectPositionalArgs(p.raw, p.env, opts, helpCmd); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// operandOptions returns the pinned fclones options a flags-only env var is
+// read against, each mapped to whether it takes its value from the next word.
+// FCLONES_ACTION_ARGS reaches fclones only for link, remove and dedupe; under
+// group it is unused and is read against all three, so a stray word in it
+// still stops the container.
+func operandOptions(envVar string, a action) (opts map[string]bool, helpCmd string) {
+	if envVar == envFclonesArgs {
+		return fclonesflags.Options(string(actionGroup)), "fclones group --help"
+	}
+	if a != actionGroup {
+		return fclonesflags.Options(string(a)), "fclones " + string(a) + " --help"
+	}
+	opts = map[string]bool{}
+	for _, cmd := range []action{actionRemove, actionLink, actionDedupe} {
+		maps.Copy(opts, fclonesflags.Options(string(cmd)))
+	}
+	return opts, "fclones remove, link or dedupe --help"
+}
+
+// positionalRemedy is what to do instead of a bare word in a flags-only
+// setting.
+const positionalRemedy = "repeat the flag per value, e.g. --name '*.mp4' --name '*.mkv', or put folders to scan in FCLONES_SCAN_PATHS"
+
 // rejectPositionalArgs blocks bare (non-flag) tokens in a flags-only env var.
-// Every fclones repeatable option takes one value per occurrence, so a second
-// bare token is read as another scan path (issue #509): a stray directory
-// silently widens the scan, and link/remove/dedupe then mutate files outside
-// FCLONES_SCAN_PATHS. A bare token is accepted only as a flag's value. "--" is
-// rejected too, because clap reads every token after it as a scan path.
-func rejectPositionalArgs(raw, envVar string) error {
+// fclones reads a bare word as one more scan path (issue #509): a stray
+// directory silently widens the scan, and link/remove/dedupe then mutate
+// files outside FCLONES_SCAN_PATHS. opts says which options read the next
+// word as their value and helpCmd is the help that lists them
+// (operandOptions); a word is accepted only there, so an option this table
+// lacks is refused as well, since its arity is unknown. "--" is refused
+// anywhere, because clap reads every token after it as a scan path. A
+// value-taking option as the last word is refused, as clap refuses it.
+func rejectPositionalArgs(raw, envVar string, opts map[string]bool, helpCmd string) error {
 	parsed, err := parseArgString(raw, envVar)
 	if err != nil {
 		return err
 	}
-	prevIsFlag := false
-	for _, arg := range parsed {
-		isFlag := strings.HasPrefix(arg, "-") && arg != "--"
-		if !isFlag && !prevIsFlag {
+	wantOperand := false
+	for i, arg := range parsed {
+		// Every refusal names the token by position, never by its text, which
+		// is the operator's.
+		switch {
+		case arg == "--":
+			slog.Error("end-of-options marker not allowed",
+				"position", i+1, "env", envVar,
+				"remedy", "remove it; put folders to scan in FCLONES_SCAN_PATHS", logKeyOutcome, "config_error")
+			return fmt.Errorf("argument %d of %s is --, which is not allowed (fclones reads every word after it as a scan path; put folders to scan in FCLONES_SCAN_PATHS)", i+1, envVar)
+		case wantOperand:
+			wantOperand = false
+		case len(arg) > 1 && arg[0] == '-':
+			known, operand := optionOperand(arg, opts)
+			if !known {
+				slog.Error("unknown fclones option",
+					"position", i+1, "env", envVar,
+					"remedy", "use an option listed by "+helpCmd, logKeyOutcome, "config_error")
+				return fmt.Errorf("argument %d of %s is not an option the pinned fclones accepts there (use an option listed by %s)", i+1, envVar, helpCmd)
+			}
+			wantOperand = operand
+		default:
 			slog.Error("positional argument not allowed",
-				"arg", arg, "env", envVar, logKeyOutcome, "config_error")
-			return fmt.Errorf("positional argument %q not allowed in %s (fclones reads it as an extra scan path; repeat the flag per value, e.g. --name '*.mp4' --name '*.mkv', or set FCLONES_SCAN_PATHS)", arg, envVar)
+				"position", i+1, "env", envVar, "remedy", positionalRemedy, logKeyOutcome, "config_error")
+			return fmt.Errorf("argument %d of %s: positional argument not allowed (fclones reads it as an extra scan path; %s)", i+1, envVar, positionalRemedy)
 		}
-		prevIsFlag = isFlag
+	}
+	if wantOperand {
+		slog.Error("option is missing its value",
+			"position", len(parsed), "env", envVar,
+			"remedy", "give the value after it, or attach it with =", logKeyOutcome, "config_error")
+		return fmt.Errorf("argument %d of %s needs a value after it (give the value after it, or attach it with =)", len(parsed), envVar)
 	}
 	return nil
+}
+
+// optionOperand reads one option token as clap does: "--long" or
+// "--long=value", or a cluster of short flags such as "-.L" in which the
+// first value-taking flag takes the rest of the token ("-d3", "-d=3") as its
+// value. It reports whether every flag is in opts and whether the token
+// leaves its value to the next word.
+func optionOperand(arg string, opts map[string]bool) (known, operand bool) {
+	if long, attached := strings.CutPrefix(arg, "--"); attached {
+		name, _, hasValue := strings.Cut(long, "=")
+		takesValue, ok := opts["--"+name]
+		return ok, takesValue && !hasValue
+	}
+	cluster := arg[1:]
+	for i, r := range cluster {
+		takesValue, ok := opts["-"+string(r)]
+		if !ok {
+			return false, false
+		}
+		if takesValue {
+			return true, i+utf8.RuneLen(r) == len(cluster)
+		}
+	}
+	return true, false
 }
 
 // parseArgString splits a shell-style env value into tokens, logging and
@@ -361,11 +443,21 @@ func rejectPositionalArgs(raw, envVar string) error {
 func parseArgString(raw, envVar string) ([]string, error) {
 	parsed, err := args.Parse(raw)
 	if err != nil {
-		slog.Error("invalid argument syntax", "env", envVar, logKeyOutcome, "config_error", "error", err)
-		return nil, fmt.Errorf("invalid argument syntax in %s: %w", envVar, err)
+		attrs := []any{"env", envVar, "remedy", syntaxRemedy, logKeyOutcome, "config_error", "error", err}
+		if se, ok := errors.AsType[*args.SyntaxError](err); ok {
+			attrs = append(attrs, "byte", se.Byte)
+		}
+		slog.Error("invalid argument syntax", attrs...)
+		return nil, fmt.Errorf("invalid argument syntax in %s: %w (%s)", envVar, err, syntaxRemedy)
 	}
 	return parsed, nil
 }
+
+// syntaxRemedy is what to do about either fault args.Parse reports.
+const syntaxRemedy = "close the quote, or escape a literal quote or a trailing backslash with a backslash"
+
+// dangerousRemedy is what to do about a refused dangerous flag.
+const dangerousRemedy = "remove it, or set ALLOW_UNSAFE_ARGS=true to allow --transform, --in-place and --no-copy"
 
 // rejectDangerousArgs blocks fclones flags that could execute arbitrary commands.
 func rejectDangerousArgs(raw, envVar string) error {
@@ -373,12 +465,13 @@ func rejectDangerousArgs(raw, envVar string) error {
 	if err != nil {
 		return err
 	}
-	for _, arg := range parsed {
+	for i, arg := range parsed {
 		lower := strings.ToLower(arg)
 		for _, flag := range dangerousFlags {
 			if lower == flag || strings.HasPrefix(lower, flag+"=") {
-				slog.Error("dangerous flag not allowed", "flag", flag, "env", envVar, logKeyOutcome, "config_error")
-				return fmt.Errorf("dangerous flag %s not allowed in %s", flag, envVar)
+				slog.Error("dangerous flag not allowed", "flag", flag, "position", i+1, "env", envVar,
+					"remedy", dangerousRemedy, logKeyOutcome, "config_error")
+				return fmt.Errorf("dangerous flag %s not allowed in %s at argument %d (%s)", flag, envVar, i+1, dangerousRemedy)
 			}
 		}
 	}
