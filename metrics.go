@@ -195,7 +195,7 @@ func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz h
 	})
 	if err != nil {
 		slog.Error("cannot start the ops listener; refusing to start",
-			"value", cfg.MetricsListenAddr, logKeyOutcome, "config_error", "error", err)
+			"setting", opsFailingSetting(cfg), logKeyOutcome, "config_error", "error", err)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -203,11 +203,22 @@ func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz h
 	go func() {
 		defer close(done)
 		if err := httpserver.RunWithOps(ctx, ops); err != nil {
-			slog.Error("ops listener stopped", "address", cfg.MetricsListenAddr, "error", err)
+			slog.Error("ops listener stopped", "setting", "METRICS_LISTEN_ADDR", "error", err)
 		}
 	}()
 	return func() {
 		cancel()
 		<-done
 	}, nil
+}
+
+// opsFailingSetting names the variable a ListenOps refusal came from.
+// ListenOps checks ALLOWED_HOSTS before it binds and returns no typed error,
+// so a host list ParseHostList refuses is the cause; otherwise the address
+// failed to bind.
+func opsFailingSetting(cfg *config) string {
+	if _, invalid := httpserver.ParseHostList(cfg.AllowedHosts); len(invalid) > 0 {
+		return "ALLOWED_HOSTS"
+	}
+	return "METRICS_LISTEN_ADDR"
 }

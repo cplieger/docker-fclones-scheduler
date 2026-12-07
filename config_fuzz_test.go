@@ -65,7 +65,7 @@ func FuzzParseAction(f *testing.F) {
 				t.Fatalf("action.String() = %q, want %q", act.String(), input)
 			}
 		} else {
-			if !strings.Contains(err.Error(), "invalid action") {
+			if !strings.Contains(err.Error(), "invalid FCLONES_ACTION") {
 				t.Fatalf("unexpected error format: %v", err)
 			}
 		}

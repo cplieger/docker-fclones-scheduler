@@ -1,6 +1,7 @@
 package args_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -261,4 +262,34 @@ func TestProperty_ParseArgsRoundTrip(t *testing.T) {
 			rt.Fatalf("args.Parse round-trip failed: %v → %q → %v", parsed, rejoined, reparsed)
 		}
 	})
+}
+
+// TestParse_syntaxErrorLocatesTheFault pins the 1-based byte offset a
+// SyntaxError carries: the opening quote left unmatched, or the trailing
+// backslash. Offsets are counted in bytes, so a multi-byte rune before the
+// fault moves it by its encoded length.
+func TestParse_syntaxErrorLocatesTheFault(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		input string
+		want  int
+	}{
+		{`--path "/unclosed`, 8},
+		{`--path '/unclosed`, 8},
+		{`"a" 'b`, 5},
+		{`--path /test\`, 13},
+		{`é \`, 4},
+		{`a "b \" c`, 3},
+	}
+	for _, tc := range tests {
+		_, err := args.Parse(tc.input)
+		var se *args.SyntaxError
+		if !errors.As(err, &se) {
+			t.Errorf("args.Parse(%q) error = %v, want a *args.SyntaxError", tc.input, err)
+			continue
+		}
+		if se.Byte != tc.want {
+			t.Errorf("args.Parse(%q) SyntaxError.Byte = %d, want %d", tc.input, se.Byte, tc.want)
+		}
+	}
 }

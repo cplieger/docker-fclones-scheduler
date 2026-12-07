@@ -70,7 +70,7 @@ services:
 
 ## Extra fclones options
 
-`FCLONES_ARGS` goes to the scan and `FCLONES_ACTION_ARGS` to the action, the `fclones link`, `remove` or `dedupe` step. Both take flags and their values only. Folders to scan belong in `FCLONES_SCAN_PATHS`, so a word that is not a flag or a flag's value stops the container at start, and the error names it.
+`FCLONES_ARGS` goes to the scan and `FCLONES_ACTION_ARGS` to the action, the `fclones link`, `remove` or `dedupe` step. Both take flags and their values only. Folders to scan belong in `FCLONES_SCAN_PATHS`, so a word that is not a flag or a flag's value stops the container at start, and the error gives its position in the setting. A word after a flag that takes no value, such as `--hidden`, or after a flag whose value is already joined with `=`, counts as such a word. `--` stops the container too, and so does an option that the fclones `--help` of that step does not list, or a flag that takes a value as the last word, such as `--name` with no pattern after it.
 
 fclones reads one value per flag. `--name`, `--path`, `--exclude`, `--keep-name` and `--keep-path` each need a flag for every pattern:
 

@@ -10,9 +10,26 @@ import (
 	"strings"
 )
 
+// SyntaxError reports a quoting fault by where it is, never by the input's
+// text, which can hold a credential pasted into the wrong setting.
+type SyntaxError struct {
+	// Problem is "unterminated \" quote", "unterminated ' quote" or
+	// "trailing backslash".
+	Problem string
+	// Byte is the 1-based byte offset of the unmatched opening quote or the
+	// trailing backslash.
+	Byte int
+}
+
+func (e *SyntaxError) Error() string {
+	return fmt.Sprintf("%s at byte %d", e.Problem, e.Byte)
+}
+
 type parser struct {
 	args      []string
 	current   strings.Builder
+	quoteAt   int
+	escapeAt  int
 	quoteChar rune
 	inQuote   bool
 	escaped   bool
@@ -25,7 +42,7 @@ func (p *parser) flushToken() {
 	}
 }
 
-func (p *parser) step(r rune) {
+func (p *parser) step(at int, r rune) {
 	if p.escaped {
 		p.current.WriteRune(r)
 		p.escaped = false
@@ -33,6 +50,7 @@ func (p *parser) step(r rune) {
 	}
 	if r == '\\' {
 		p.escaped = true
+		p.escapeAt = at
 		return
 	}
 	switch {
@@ -46,6 +64,7 @@ func (p *parser) step(r rune) {
 	case r == '"' || r == '\'':
 		p.inQuote = true
 		p.quoteChar = r
+		p.quoteAt = at
 	case r == ' ' || r == '\t':
 		p.flushToken()
 	default:
@@ -54,17 +73,18 @@ func (p *parser) step(r rune) {
 }
 
 // Parse splits a string into arguments respecting quotes (single and double).
-// Returns an error if quotes are not properly terminated or a trailing backslash exists.
+// It returns a *SyntaxError if a quote is not terminated or a trailing
+// backslash exists.
 func Parse(input string) ([]string, error) {
 	var p parser
-	for _, r := range input {
-		p.step(r)
+	for i, r := range input {
+		p.step(i, r)
 	}
 	if p.inQuote {
-		return nil, fmt.Errorf("unterminated %c quote in: %s", p.quoteChar, input)
+		return nil, &SyntaxError{Problem: fmt.Sprintf("unterminated %c quote", p.quoteChar), Byte: p.quoteAt + 1}
 	}
 	if p.escaped {
-		return nil, fmt.Errorf("trailing backslash in: %s", input)
+		return nil, &SyntaxError{Problem: "trailing backslash", Byte: p.escapeAt + 1}
 	}
 	p.flushToken()
 	return p.args, nil
