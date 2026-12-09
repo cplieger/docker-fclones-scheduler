@@ -52,7 +52,7 @@ func TestServeOpsLogsStraysButNotScrapes(t *testing.T) {
 	cfg := &config{Action: actionLink}
 	reg, _ := newReporter(cfg, st)
 	addr := freeAddr(t)
-	stop, err := serveOps(t.Context(), withOps(cfg, addr), reg, newHealthz(st, cfg))
+	stop, err := serveOps(t.Context(), withOps(cfg, addr), reg, newHealthz(st, cfg), &readiness{}, false)
 	if err != nil {
 		t.Fatalf("serveOps(%q) error = %v", addr, err)
 	}
@@ -108,7 +108,7 @@ func TestServeOpsServesThePage(t *testing.T) {
 	st := health.NewStatus()
 	cfg := &config{Action: actionLink}
 	reg, _ := newReporter(cfg, st)
-	stop, err := serveOps(t.Context(), withOps(cfg, addr), reg, newHealthz(st, cfg))
+	stop, err := serveOps(t.Context(), withOps(cfg, addr), reg, newHealthz(st, cfg), &readiness{}, false)
 	if err != nil {
 		t.Fatalf("serveOps(%q) error = %v", addr, err)
 	}
@@ -171,7 +171,7 @@ func TestServeRefusesAnAddressItCannotBind(t *testing.T) {
 			t.Cleanup(func() { completedStampPath = prevStamp })
 			st := health.NewStatus()
 
-			err := serve(t.Context(), &config{Mode: modeOnce, MetricsListenAddr: addr}, st)
+			err := serve(t.Context(), &config{Mode: modeOnce, MetricsListenAddr: addr}, st, &readiness{})
 
 			if err == nil {
 				t.Fatalf("serve with METRICS_LISTEN_ADDR=%q returned nil, want an error", addr)
@@ -188,6 +188,15 @@ func TestServeRefusesAnAddressItCannotBind(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dropTime drops a record's time from its rendering, so a digit run in the
+// clock cannot be mistaken for a refused port.
+func dropTime(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey && len(groups) == 0 {
+		return slog.Attr{}
+	}
+	return a
 }
 
 // gauge reads one series of the registry by its name and labels.
@@ -409,9 +418,8 @@ func TestNextRunGauge(t *testing.T) {
 // an entry no Host can match (ListenOps refuses it before binding), and
 // METRICS_LISTEN_ADDR when the address cannot be bound. The record carries
 // exactly setting, outcome and error, and no refused value reaches the
-// app-owned attributes (rule 10.2). The error a bind failure returns is
-// httpserver's and quotes the address; the host-list error names positions
-// only, so it is held to the rule too.
+// returned error or the rendered record, the library's error included (rule
+// 10.2). An occupied port's refused value is the real address and its port.
 func TestServeOps_namesTheFailingSetting(t *testing.T) {
 	const canary = "canary-9d1e-secret"
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
@@ -419,14 +427,18 @@ func TestServeOps_namesTheFailingSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = taken.Close() })
+	takenAddr := taken.Addr().String()
+	_, takenPort, err := net.SplitHostPort(takenAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name, addr, wantSetting string
-		hosts                   []string
-		errIsLibraryOwned       bool
+		hosts, refused          []string
 	}{
-		{"host list refused", "", "ALLOWED_HOSTS", []string{"fclones.lan", "https://" + canary + "/"}, false},
-		{"address taken", taken.Addr().String(), "METRICS_LISTEN_ADDR", nil, true},
-		{"address malformed", canary + ":port", "METRICS_LISTEN_ADDR", nil, true},
+		{"host list refused", "", "ALLOWED_HOSTS", []string{"fclones.lan", "https://" + canary + "/"}, []string{canary}},
+		{"address taken", takenAddr, "METRICS_LISTEN_ADDR", nil, []string{takenAddr, takenPort}},
+		{"address malformed", canary + ":port", "METRICS_LISTEN_ADDR", nil, []string{canary}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -436,10 +448,15 @@ func TestServeOps_namesTheFailingSetting(t *testing.T) {
 			cfg := &config{Action: actionLink, MetricsListenAddr: addr, AllowedHosts: tt.hosts}
 			reg, _ := newReporter(cfg, st)
 
-			stop, err := serveOps(t.Context(), cfg, reg, newHealthz(st, cfg))
+			stop, err := serveOps(t.Context(), cfg, reg, newHealthz(st, cfg), &readiness{}, false)
 			if err == nil {
 				stop()
 				t.Fatalf("serveOps(%q, hosts %q) = nil error, want a refusal", addr, tt.hosts)
+			}
+			for _, v := range tt.refused {
+				if strings.Contains(err.Error(), v) {
+					t.Errorf("serveOps error %q carries the refused value %q", err, v)
+				}
 			}
 			const msg = "cannot start the ops listener; refusing to start"
 			if n := rec.CountExact(msg); n != 1 {
@@ -461,13 +478,19 @@ func TestServeOps_namesTheFailingSetting(t *testing.T) {
 				var keys []string
 				r.Attrs(func(a slog.Attr) bool {
 					keys = append(keys, a.Key)
-					if (a.Key != "error" || !tt.errIsLibraryOwned) && strings.Contains(a.Value.String(), canary) {
-						t.Errorf("refusal attribute %s = %q carries the refused value", a.Key, a.Value)
-					}
 					return true
 				})
 				if want := []string{"setting", logKeyOutcome, "error"}; !slices.Equal(keys, want) {
 					t.Errorf("refusal keys = %q, want %q", keys, want)
+				}
+				var rendered strings.Builder
+				if err := slog.NewTextHandler(&rendered, &slog.HandlerOptions{ReplaceAttr: dropTime}).Handle(t.Context(), r); err != nil {
+					t.Fatal(err)
+				}
+				for _, v := range tt.refused {
+					if strings.Contains(rendered.String(), v) {
+						t.Errorf("rendered refusal %q carries the refused value %q", rendered.String(), v)
+					}
 				}
 			}
 		})

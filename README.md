@@ -59,7 +59,7 @@ services:
 3. For a first run that changes nothing, set `FCLONES_ACTION` to `"group"`. The log then lists the duplicates and the space you would get back.
 4. Run `docker compose up -d`.
 
-Run `docker logs fclones`. You should see a `scan complete` line with `groups=` and `duplicate_files=` counts. If you see `cache directory verification failed`, the cache folder does not belong to the container's user, so repeat step 1.
+Run `docker logs fclones`. You should see a `scan complete` line with `groups=` and `duplicate_files=` counts. If you see `cache directory verification failed`, the cache folder does not belong to the container's user, so repeat step 1, or its filesystem is full, so free some space.
 
 On Unraid, open the **Apps** tab, search for fclones-scheduler and click **Install**.
 
@@ -89,7 +89,7 @@ The image publishes no port. With `METRICS_LISTEN_ADDR` set, publish the port it
 
 ## Security
 
-The image opens no port unless you set `METRICS_LISTEN_ADDR`, which serves only `/metrics` and `/healthz`, with no login, so keep that port on your network. Another program can start a scan with `docker exec fclones /app/wrapper scan`. That command talks to the app through a socket file inside the container, which only the container's own user can open, so run it as that user: `docker exec --user root` is refused. The container runs as the user that `user:` names, on a distroless base with no shell. Without a `user:` line it runs as UID 65532.
+The image opens no port unless you set `METRICS_LISTEN_ADDR`, which serves only `/metrics`, `/healthz` and `/readyz`, with no login, so keep that port on your network. Another program can start a scan with `docker exec fclones /app/wrapper scan`. That command talks to the app through a socket file inside the container, which only the container's own user can open, so run it as that user: `docker exec --user root` is refused. The container runs as the user that `user:` names, on a distroless base with no shell. Without a `user:` line it runs as UID 65532.
 
 `FCLONES_ACTION` must be one of the four actions. The fclones options that run a command or change a file in place are refused unless `ALLOW_UNSAFE_ARGS` is `true`. Leave it `false` unless you need one of them, such as `--transform`. Options reach fclones as a list, with no shell to expand them. [Security](docs/hardening.md) has a hardened compose example and what the image contains.
 
@@ -99,7 +99,7 @@ The container is unhealthy when the last scan failed, when its action failed or 
 
 With the built-in schedule, the container also turns unhealthy after 30 hours without a good scan, counted from its last good scan or its start, whichever is later. The 30 hours are twice `SCAN_INTERVAL` plus twice `SCAN_TIMEOUT` at the defaults, and [How it works](docs/how-it-works.md#health) has the full rules. An unhealthy container notifies nobody. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what does.
 
-- The container restarts in a loop with `cache directory verification failed`. The cache folder does not belong to the container's user. Repeat step 1 of the quick start.
+- The container restarts in a loop with `cache directory verification failed`. The cache folder does not belong to the container's user, so repeat step 1 of the quick start, or its filesystem is full or over quota, so free some space.
 - A run fails with `action reclaimed nothing`. With the shipped alert rules loaded, `FclonesRunFailed` fires too. The container's user cannot write to the scanned folder, or, for `dedupe`, the filesystem has no reflink support.
 - The container exits with `positional argument not allowed`. Give each pattern its own flag, as in `--name '*.mp4' --name '*.mkv'`.
 - The container shows unhealthy during a long first scan. Raise `start_period`, as [Configuration](docs/configuration.md#a-slow-first-scan) shows.

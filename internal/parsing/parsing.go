@@ -71,21 +71,13 @@ type DuplicateGroup struct {
 }
 
 // DecodeReport strictly decodes an fclones JSON report (`fclones group -f
-// json`) from r, streaming the groups array so memory is bounded by the
-// retained groups plus one in-flight group, never by report size.
-// keepGroups caps how many groups are retained in Report.Groups for
-// per-pair logging (non-positive retains none); totals are counted across
-// the whole document regardless.
-//
-// Strictness contract: a malformed or truncated document, trailing data
-// after the top-level object, a missing header, an absent or null
-// header.stats, a missing groups array, a group with fewer than two files
-// or a negative file_len, or a header group_count that disagrees with the
-// streamed group count is an error. Unknown fields at any level are
-// tolerated. The keeper is files[0] (fclones' own keep-first semantics).
-//
-// Wire shape verified against pinned upstream fclones v0.35.0; stable since
-// fclones 0.18. Re-verify on every fclones bump.
+// json`) from r, streaming the groups so memory holds at most keepGroups
+// retained groups (non-positive keeps none) plus one; totals count them all.
+// A malformed, truncated or trailing-data document, a missing header, groups
+// array or absent or null header.stats, a group under two files or with a
+// negative file_len, or a group_count the streamed groups disagree with is an
+// error; unknown fields pass. The keeper is files[0]. Wire shape verified
+// against fclones v0.35.0 (stable since 0.18): re-verify on every bump.
 func DecodeReport(r io.Reader, keepGroups int) (Report, error) {
 	d := jsonx.NewDecoder(r, 0)
 	rd := reportDecoder{keepGroups: keepGroups}

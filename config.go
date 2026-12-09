@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,8 +17,9 @@ import (
 
 	"github.com/cplieger/docker-fclones-scheduler/internal/args"
 	"github.com/cplieger/docker-fclones-scheduler/internal/fclonesflags"
-	"github.com/cplieger/go/envx/v2"
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/envx/v3"
+	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/scheduler/v2"
 	"github.com/cplieger/go/slogx"
 )
@@ -153,9 +153,11 @@ func setupLogger() {
 // envFclonesArgs is the setting whose options go to the scan.
 const envFclonesArgs = "FCLONES_ARGS"
 
-// errInvalidScanTimeout names SCAN_TIMEOUT and the form it wants, never the
-// value: an operator can paste a credential into the wrong variable, and
-// this error and its log record reach the log.
+// errInvalidScanTimeout is the one refusal for a malformed and a negative
+// SCAN_TIMEOUT: envx accepts a negative duration, and its reason does not say
+// that zero means no timeout. It names the form, never the value, because an
+// operator can paste a credential into the wrong variable and this error
+// reaches the log.
 var errInvalidScanTimeout = errors.New("invalid SCAN_TIMEOUT: want zero (no timeout) or a positive Go duration such as 12h")
 
 // loadScanTimeout reads SCAN_TIMEOUT via envx.DurationStrict, defaulting to
@@ -363,15 +365,14 @@ func operandOptions(envVar string, a action) (opts map[string]bool, helpCmd stri
 // setting.
 const positionalRemedy = "repeat the flag per value, e.g. --name '*.mp4' --name '*.mkv', or put folders to scan in FCLONES_SCAN_PATHS"
 
-// rejectPositionalArgs blocks bare (non-flag) tokens in a flags-only env var.
-// fclones reads a bare word as one more scan path (issue #509): a stray
-// directory silently widens the scan, and link/remove/dedupe then mutate
-// files outside FCLONES_SCAN_PATHS. opts says which options read the next
-// word as their value and helpCmd is the help that lists them
-// (operandOptions); a word is accepted only there, so an option this table
-// lacks is refused as well, since its arity is unknown. "--" is refused
-// anywhere, because clap reads every token after it as a scan path. A
-// value-taking option as the last word is refused, as clap refuses it.
+// rejectPositionalArgs blocks bare (non-flag) tokens in a flags-only env var:
+// fclones reads a bare word as one more scan path (issue #509), so a stray
+// directory widens the scan and link/remove/dedupe mutate files outside
+// FCLONES_SCAN_PATHS. A word passes only as the value of an option opts marks
+// as taking one (operandOptions; helpCmd lists them), so an option the table
+// lacks is refused too, its arity unknown. "--" is refused anywhere, since clap
+// reads every token after it as a scan path, and so is a value-taking option
+// as the last word, as clap refuses it.
 func rejectPositionalArgs(raw, envVar string, opts map[string]bool, helpCmd string) error {
 	parsed, err := parseArgString(raw, envVar)
 	if err != nil {
@@ -493,18 +494,19 @@ func verifyDir(ctx context.Context, dir string, timeout time.Duration) error {
 	return verifyDirWithProbe(ctx, dir, timeout, writeProbe)
 }
 
-// writeProbe creates dir if missing and confirms a file can be written inside it.
-func writeProbe(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir: %w", err)
-	}
-	testFile := filepath.Join(dir, ".write_test")
-	f, err := os.Create(testFile)
+// writeProbe creates dir if missing and confirms a byte can be written and
+// flushed inside it, so a full or over-quota dir fails here. The probe file
+// is filesafe's own exclusive create, so a file or symlink already in dir is
+// never opened, truncated or removed. The error names the failed phase and
+// no path.
+func writeProbe(ctx context.Context, dir string) error {
+	res, err := filesafe.ProbeWritable(ctx, dir, filesafe.WithMkdirMode(0o755))
 	if err != nil {
-		return fmt.Errorf("create: %w", err)
+		return err
 	}
-	_ = f.Close()
-	_ = os.Remove(testFile)
+	if !res.Writable() {
+		return res.Err
+	}
 	return nil
 }
 
@@ -512,12 +514,12 @@ func writeProbe(dir string) error {
 // or a timeout error if timeout elapses (or ctx is cancelled) first. probe is
 // a parameter so tests can inject a blocking probe to exercise the timeout
 // branch deterministically.
-func verifyDirWithProbe(ctx context.Context, dir string, timeout time.Duration, probe func(string) error) error {
+func verifyDirWithProbe(ctx context.Context, dir string, timeout time.Duration, probe func(context.Context, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	done := make(chan error, 1)
-	go func() { done <- probe(dir) }()
+	go func() { done <- probe(ctx, dir) }()
 	select {
 	case err := <-done:
 		return err

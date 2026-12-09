@@ -40,7 +40,7 @@ func TestServeOpsServesHealthz(t *testing.T) {
 	cfg := &config{Mode: modeBuiltin, Interval: time.Hour, PhaseTimeout: 30 * time.Minute}
 	addr := freeAddr(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	stop, err := serveOps(ctx, withOps(cfg, addr), measure.NewRegistry(metricsPrefix), newHealthz(st, cfg))
+	stop, err := serveOps(ctx, withOps(cfg, addr), measure.NewRegistry(metricsPrefix), newHealthz(st, cfg), &readiness{}, false)
 	if err != nil {
 		cancel()
 		t.Fatalf("serveOps(%q) error = %v", addr, err)

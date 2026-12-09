@@ -22,8 +22,9 @@ import (
 
 // socketPath is the daemon's trigger socket, in a directory of its own that
 // ownersock creates at mode 0700. /tmp is per-container tmpfs, so a stale
-// file can only be our own previous life's.
-const socketPath = "/tmp/fclones-scheduler/trigger.sock"
+// file can only be our own previous life's. A package var so a test can bind
+// it outside the container.
+var socketPath = "/tmp/fclones-scheduler/trigger.sock"
 
 // queueCapacity bounds pending requests; a full queue rejects immediately
 // with a clear reason rather than queueing unboundedly.
@@ -53,10 +54,11 @@ type daemon struct {
 }
 
 // runDaemon runs the two long-running modes (built-in and external): binds
-// the trigger socket, sets the boot verdict, starts the executor, and
-// — in built-in mode — drives the interval ticker. Returning an error exits
-// non-zero.
-func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporter, newCmd scheduler.CommandRunner) error {
+// the trigger socket, sets the boot verdict, starts the executor, opens ready
+// until ctx ends once the executor runs, and — in built-in mode — drives the
+// interval ticker.
+// Returning an error exits non-zero.
+func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporter, ready *readiness, newCmd scheduler.CommandRunner) error {
 	ln, err := ownersock.Listen(ownersock.Config{Path: socketPath})
 	if err != nil {
 		slog.Error("cannot bind trigger socket", "path", socketPath, "error", err)
@@ -77,9 +79,10 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 		nextRun:  rep.metrics.setNextRun,
 	}
 
-	executorDone := make(chan struct{})
+	executorStarted, executorDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(executorDone)
+		close(executorStarted)
 		trigger.Execute(ctx, d.queue, d.run)
 	}()
 
@@ -96,6 +99,11 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 		defer close(served)
 		_ = srv.Serve(ctx, ln)
 	}()
+
+	// From here the kernel queues a `scan` connection, Serve accepts it and
+	// the executor runs it.
+	<-executorStarted
+	ready.openUntil(ctx)
 
 	tickerDone := startTicker(ctx, d, cfg.Interval, builtin, startupDue)
 

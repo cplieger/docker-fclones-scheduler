@@ -76,7 +76,7 @@ func run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	return serve(ctx, &cfg, st)
+	return serve(ctx, &cfg, st, &readiness{})
 }
 
 // completedStampPath is where the reporter records every completed run; a
@@ -96,10 +96,12 @@ func newReporter(cfg *config, st *health.Status) (*measure.Registry, *reporter) 
 
 // serve binds the metrics listener, then dispatches on the configured mode.
 // The bind comes before any run, so a bad METRICS_LISTEN_ADDR stops the
-// container at once instead of leaving it scanning with no page.
-func serve(ctx context.Context, cfg *config, st *health.Status) error {
+// container at once instead of leaving it scanning with no page. ready is
+// /readyz: run-once opens it with the ops listener and closes it as the run
+// ends, the daemon modes open it once the trigger socket is bound.
+func serve(ctx context.Context, cfg *config, st *health.Status, ready *readiness) error {
 	reg, rep := newReporter(cfg, st)
-	stopOps, err := serveOps(ctx, cfg, reg, newHealthz(st, cfg))
+	stopOps, err := serveOps(ctx, cfg, reg, newHealthz(st, cfg), ready, cfg.Mode == modeOnce)
 	if err != nil {
 		return err
 	}
@@ -109,7 +111,7 @@ func serve(ctx context.Context, cfg *config, st *health.Status) error {
 	case modeOnce:
 		return runOnce(ctx, rep, cfg)
 	case modeBuiltin, modeExternal:
-		return runDaemon(ctx, cfg, st, rep, defaultCommandRunner)
+		return runDaemon(ctx, cfg, st, rep, ready, defaultCommandRunner)
 	default:
 		panic(fmt.Sprintf("unhandled runMode: %d", int(cfg.Mode)))
 	}

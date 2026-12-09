@@ -4,7 +4,7 @@ This page covers what the container accepts and refuses, a hardened compose exam
 
 ## What the container accepts
 
-The image opens no port unless you set `METRICS_LISTEN_ADDR`. Then it serves `GET /metrics` and `GET /healthz` on that address, with no login. Any other path answers 404 and any other method 405. Keep the port on your network, and publish it only to the machine that scrapes or probes it. The page reads nothing from a request and changes nothing. A slow client is cut off after 10 seconds of reading and 30 of writing.
+The image opens no port unless you set `METRICS_LISTEN_ADDR`. Then it serves `GET` and `HEAD` on `/metrics`, `/healthz` and `/readyz` on that address, with no login. Any other path answers 404 and any other method 405. Keep the port on your network, and publish it only to the machine that scrapes or probes it. The page reads nothing from a request and changes nothing. A slow client is cut off after 10 seconds of reading and 30 of writing.
 
 The `scan` command reaches the main process through a socket at `/tmp/fclones-scheduler/trigger.sock`, in a directory only the container's own user can open. The server checks the user of every connection, so a command run as another user, root included, is refused. Run `docker exec --user` with the container's user. The image runs as `nonroot`, UID 65532, unless `user:` sets another user, on a distroless base with no shell and no package manager.
 
