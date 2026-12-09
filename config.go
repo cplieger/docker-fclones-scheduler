@@ -19,7 +19,7 @@ import (
 	"github.com/cplieger/docker-fclones-scheduler/internal/args"
 	"github.com/cplieger/docker-fclones-scheduler/internal/fclonesflags"
 	"github.com/cplieger/go/envx/v2"
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/scheduler/v2"
 	"github.com/cplieger/go/slogx"
 )
