@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // getReadyz serves one GET /readyz from h and returns its status.

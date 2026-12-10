@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/go/envx/v3"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/scheduler/v2"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx"
 )
 

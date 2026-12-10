@@ -8,8 +8,8 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/ownersock"
-	"github.com/cplieger/go/scheduler/v2"
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // In the two long-running modes, PID 1 owns every run: the built-in ticker
