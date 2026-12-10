@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/go/envx/v3"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/httpserver/v3"
-	"github.com/cplieger/go/scheduler/v2"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx"
 )
 
@@ -51,7 +51,8 @@ type config struct {
 type runMode int
 
 const (
-	// modeBuiltin runs a scan at startup, then every config.Interval.
+	// modeBuiltin scans every config.Interval, at startup only when no scheduled
+	// scan within one interval survived the restart.
 	modeBuiltin runMode = iota
 	// modeExternal idles until SIGTERM; scans are triggered out-of-band via
 	// the `scan` subcommand.
@@ -230,7 +231,6 @@ func loadConfig() (config, error) {
 func parseInterval(raw string) (interval time.Duration, mode runMode) {
 	s := scheduler.ParseInterval(raw, defaultInterval,
 		scheduler.WithZeroAsOnce(true), scheduler.WithName("SCAN_INTERVAL"),
-		scheduler.WithRedactedValue(true),
 		scheduler.WithIntervalLogger(slog.Default().With("want",
 			"a positive Go duration such as 3h, 0 (run once), off or disabled (scans triggered with the scan command only)")))
 	switch s.Mode {

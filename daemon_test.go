@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,8 +17,8 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/scheduler/v2"
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // TestStartTickerDisabledInExternalMode pins that external mode runs no
@@ -31,7 +34,7 @@ func TestStartTickerDisabledInExternalMode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
 
-		done := startTicker(t.Context(), d, time.Millisecond, false, false)
+		done := startTicker(t.Context(), d, time.Millisecond, false, false, time.Time{})
 
 		select {
 		case <-done:
@@ -79,51 +82,131 @@ func startRecordingExecutor(t *testing.T, d *daemon) *triggerLog {
 	return rec
 }
 
-// TestStartTickerFiresStartupScanWhenDue pins the due half of the
-// conditional startup fire: a due record submits one startup-labeled run
-// before the interval loop, and the loop's own ticks are labeled interval.
+// bootTicker boots d's built-in schedule as runDaemon does, from what d.stamp
+// holds: bootDaemon reads the stamp and startTicker runs on its answer.
+func bootTicker(t *testing.T, d *daemon, interval time.Duration) {
+	t.Helper()
+	cfg := &config{Mode: modeBuiltin, Interval: interval}
+	rep := &reporter{completed: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-completed"))}
+	lastRun, due := bootDaemon(cfg, d.stamp, rep, health.NewStatus(), time.Now())
+	startTicker(t.Context(), d, interval, true, due, lastRun)
+}
+
+// TestStartTickerFiresStartupScanWhenDue pins the due half of the startup
+// scan: with no scheduled scan on record, one startup-labeled run fires at
+// boot and the loop's later runs are labeled interval. The fake run records
+// no stamp, as a lock skip does, and the next run still waits an interval.
 func TestStartTickerFiresStartupScanWhenDue(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
 		rec := startRecordingExecutor(t, d)
 
-		startTicker(t.Context(), d, time.Hour, true, true)
+		bootTicker(t, d, time.Hour)
 
 		synctest.Wait()
 		if got, want := rec.snapshot(), []string{triggerStartup}; !slices.Equal(got, want) {
 			t.Errorf("triggers after boot = %v, want %v", got, want)
 		}
 
-		synctest.Sleep(time.Hour + time.Minute)
+		synctest.Sleep(time.Hour - time.Minute)
+		if got, want := rec.snapshot(), []string{triggerStartup}; !slices.Equal(got, want) {
+			t.Errorf("triggers a minute short of one interval = %v, want %v", got, want)
+		}
+
+		synctest.Sleep(2 * time.Minute)
 		if got, want := rec.snapshot(), []string{triggerStartup, triggerInterval}; !slices.Equal(got, want) {
-			t.Errorf("triggers after one interval = %v, want %v", got, want)
+			t.Errorf("triggers a minute past one interval = %v, want %v", got, want)
 		}
 	})
 }
 
-// TestStartTickerSkipsStartupScanWhenNotDue pins the skip half: with a
-// fresh record no run fires at boot, and the first scan is the interval
-// tick at most one interval later — which is also the retry slot after a
-// fresh FAILED record under CountFailed.
+// TestStartTickerSkipsStartupScanWhenNotDue pins the skip half, for a failed
+// recent scan too, which CountFailed counts as the scan for its interval.
 func TestStartTickerSkipsStartupScanWhenNotDue(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
-		rec := startRecordingExecutor(t, d)
+	for _, ok := range []bool{true, false} {
+		t.Run("last scan ok "+strconv.FormatBool(ok), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
+				if err := d.stamp.Record(ok); err != nil {
+					t.Fatalf("Record: %v", err)
+				}
+				synctest.Sleep(20 * time.Minute)
+				rec := startRecordingExecutor(t, d)
 
-		startTicker(t.Context(), d, time.Hour, true, false)
+				bootTicker(t, d, time.Hour)
 
-		synctest.Wait()
-		if got := rec.snapshot(); len(got) != 0 {
-			t.Errorf("triggers after boot = %v, want none (startup scan not due)", got)
+				synctest.Sleep(39 * time.Minute)
+				if got := rec.snapshot(); len(got) != 0 {
+					t.Errorf("triggers 39m after boot = %v, want none before the recorded scan is an interval old", got)
+				}
+
+				synctest.Sleep(2 * time.Minute)
+				if got, want := rec.snapshot(), []string{triggerInterval}; !slices.Equal(got, want) {
+					t.Errorf("triggers 41m after boot = %v, want %v", got, want)
+				}
+			})
+		})
+	}
+}
+
+// TestServeArmsTheBuiltinScheduleFromTheStamp boots built-in mode through
+// serve with a scan 20 minutes old on record: the schedule arms one interval
+// after that scan, so none runs at boot. Not parallel (useTempPaths).
+func TestServeArmsTheBuiltinScheduleFromTheStamp(t *testing.T) {
+	useTempPaths(t)
+	gatedFclones(t)
+	scanned := time.Now().Add(-20 * time.Minute)
+	if err := os.WriteFile(stampPath, []byte(scanned.Format(time.RFC3339Nano)+" ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	addr := freeAddr(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, &config{Mode: modeBuiltin, Interval: time.Hour, Action: actionGroup, MetricsListenAddr: addr}, health.NewStatus(), &readiness{})
+	}()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	var next float64
+	for deadline := time.Now().Add(10 * time.Second); next == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("next_run_timestamp_seconds still 0 10s after serve started, want the schedule armed")
 		}
+		next = scrapeNextRun(client, addr)
+	}
+	if got, want := time.Unix(int64(next), 0).UTC(), scanned.Add(time.Hour).Truncate(time.Second).UTC(); !got.Equal(want) {
+		t.Errorf("next_run_timestamp_seconds = %s, want %s, one interval after the scan on record", got, want)
+	}
 
-		synctest.Sleep(time.Hour + time.Minute)
-		if got, want := rec.snapshot(), []string{triggerInterval}; !slices.Equal(got, want) {
-			t.Errorf("triggers after one interval = %v, want %v", got, want)
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("serve after shutdown = %v, want nil", err)
+	}
+}
+
+// scrapeNextRun reads next_run_timestamp_seconds from the metrics page on
+// addr, or 0 when the page cannot be read.
+func scrapeNextRun(client *http.Client, addr string) float64 {
+	resp, err := client.Get("http://" + addr + "/metrics")
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(body)) {
+		if v, ok := strings.CutPrefix(line, metricsPrefix+"_next_run_timestamp_seconds "); ok {
+			f, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
+			return f
 		}
-	})
+	}
+	return 0
 }
 
 // TestBootDaemon pins the two boot calls. The schedule stamp decides only
@@ -186,7 +269,7 @@ func TestBootDaemon(t *testing.T) {
 			st := health.NewStatus()
 			cfg := &config{Mode: tt.mode, Interval: interval}
 
-			due := bootDaemon(cfg, schedule, &reporter{completed: completed}, st, time.Now().Add(age))
+			_, due := bootDaemon(cfg, schedule, &reporter{completed: completed}, st, time.Now().Add(age))
 			if due != tt.wantDue {
 				t.Errorf("bootDaemon startup due = %v, want %v", due, tt.wantDue)
 			}
@@ -390,22 +473,22 @@ func (l *nextRunLog) snapshot() []time.Time {
 
 // TestStartTickerReportsTheNextRun pins the next-run report the Next run tile
 // reads: a due startup scan reports now, then each arm of the interval loop
-// reports the time its scan starts; a scan that is not due reports only the
-// loop's first arm; external mode reports nothing.
+// reports the time its scan starts; a scan that ended 20 minutes before boot
+// reports one interval after it; external mode reports nothing.
 func TestStartTickerReportsTheNextRun(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name             string
-		enabled, due     bool
+		enabled, recent  bool
 		boot, afterOneHr []time.Duration
 	}{
 		{
-			name: "startup due", enabled: true, due: true,
+			name: "startup due", enabled: true,
 			boot: []time.Duration{0, time.Hour}, afterOneHr: []time.Duration{0, time.Hour, 2 * time.Hour},
 		},
 		{
-			name: "startup not due", enabled: true,
-			boot: []time.Duration{time.Hour}, afterOneHr: []time.Duration{time.Hour, 2 * time.Hour},
+			name: "startup not due", enabled: true, recent: true,
+			boot: []time.Duration{40 * time.Minute}, afterOneHr: []time.Duration{40 * time.Minute, 100 * time.Minute},
 		},
 		{name: "external mode"},
 	} {
@@ -417,6 +500,12 @@ func TestStartTickerReportsTheNextRun(t *testing.T) {
 					queue: trigger.NewQueue[struct{}](queueCapacity), nextRun: log.report,
 					stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run")),
 				}
+				if tt.recent {
+					if err := d.stamp.Record(true); err != nil {
+						t.Fatalf("Record: %v", err)
+					}
+					synctest.Sleep(20 * time.Minute)
+				}
 				startRecordingExecutor(t, d)
 				t0 := time.Now()
 				at := func(ds []time.Duration) []time.Time {
@@ -427,7 +516,11 @@ func TestStartTickerReportsTheNextRun(t *testing.T) {
 					return out
 				}
 
-				startTicker(t.Context(), d, time.Hour, tt.enabled, tt.due)
+				if tt.enabled {
+					bootTicker(t, d, time.Hour)
+				} else {
+					startTicker(t.Context(), d, time.Hour, false, false, time.Time{})
+				}
 				synctest.Wait()
 				if got, want := log.snapshot(), at(tt.boot); !slices.EqualFunc(got, want, time.Time.Equal) {
 					t.Errorf("next runs reported at boot = %v, want %v", got, want)
