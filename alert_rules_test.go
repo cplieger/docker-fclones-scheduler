@@ -26,7 +26,7 @@ type logqlRule struct {
 
 var (
 	unwrapRe    = regexp.MustCompile(`\| unwrap (\w+)`)
-	presentRe   = regexp.MustCompile(`\| (\w+) != ""`)
+	presentRe   = regexp.MustCompile(`^(\w+)=$`)
 	rangeRe     = regexp.MustCompile(`\[(\d+)h\]`)
 	filterRe    = regexp.MustCompile("\\|= `([^`]+)`")
 	aggregateRe = regexp.MustCompile(`(last_over_time|sum_over_time)\(`)
@@ -52,8 +52,10 @@ func readLogQLRules(t *testing.T) []logqlRule {
 		if m := unwrapRe.FindStringSubmatch(expr); m != nil {
 			rule.field = m[1]
 		}
-		if m := presentRe.FindStringSubmatch(expr); m != nil {
-			rule.present = m[1]
+		for _, f := range filterRe.FindAllStringSubmatch(expr, -1) {
+			if m := presentRe.FindStringSubmatch(f[1]); m != nil {
+				rule.present = m[1]
+			}
 		}
 		if m := aggregateRe.FindStringSubmatch(expr); m != nil {
 			rule.aggregate = m[1]
@@ -88,8 +90,8 @@ func logqlRuleNamed(t *testing.T, name string) logqlRule {
 // TestLogQLRulesReadNumericRunFinishedFields binds every LogQL rule to the
 // record: each selects lines by the record's message, and each field a rule
 // unwraps is a number on every record that carries it. A rule with no
-// presence filter unwraps a field every record carries, because Loki fails
-// the query on a line that lacks it.
+// presence filter (a second line filter `<field>=`) unwraps a field every
+// record carries, because Loki fails the query on a line that lacks it.
 func TestLogQLRulesReadNumericRunFinishedFields(t *testing.T) {
 	var records []map[string]string
 	for i := range runPaths {
@@ -105,7 +107,7 @@ func TestLogQLRulesReadNumericRunFinishedFields(t *testing.T) {
 				t.Errorf("%s has no line filter", rule.name)
 			}
 			for _, m := range filters {
-				if m[1] != wantFilter {
+				if m[1] != wantFilter && (rule.present == "" || m[1] != rule.present+"=") {
 					t.Errorf("%s filters on %q, want %q", rule.name, m[1], wantFilter)
 				}
 			}
