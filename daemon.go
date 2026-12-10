@@ -8,8 +8,8 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/ownersock"
-	"github.com/cplieger/go/scheduler/v2"
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // In the two long-running modes, PID 1 owns every run: the built-in ticker
@@ -25,6 +25,10 @@ import (
 // file can only be our own previous life's. A package var so a test can bind
 // it outside the container.
 var socketPath = "/tmp/fclones-scheduler/trigger.sock"
+
+// stampPath is where built-in mode records each scheduled scan; a package var
+// so a test can keep it off /cache.
+var stampPath = stampFile
 
 // queueCapacity bounds pending requests; a full queue rejects immediately
 // with a clear reason rather than queueing unboundedly.
@@ -65,9 +69,9 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 		return err
 	}
 
-	stamp := scheduler.NewStamp(stampFile)
+	stamp := scheduler.NewStamp(stampPath)
 	builtin := cfg.Mode == modeBuiltin
-	startupDue := bootDaemon(cfg, stamp, rep, st, time.Now())
+	lastRun, startupDue := bootDaemon(cfg, stamp, rep, st, time.Now())
 
 	d := &daemon{
 		queue:    trigger.NewQueue[struct{}](queueCapacity),
@@ -105,7 +109,7 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 	<-executorStarted
 	ready.openUntil(ctx)
 
-	tickerDone := startTicker(ctx, d, cfg.Interval, builtin, startupDue)
+	tickerDone := startTicker(ctx, d, cfg.Interval, builtin, startupDue, lastRun)
 
 	bootAttrs := []any{
 		"uid", os.Getuid(), "mode", cfg.Mode, "interval", cfg.Interval,
@@ -135,38 +139,40 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 	return nil
 }
 
-// bootDaemon sets the starting verdict and reports whether built-in
-// mode's startup scan is due. The schedule stamp decides only that scan, under
-// CountFailed so a failed multi-hour scan is not repeated on every restart.
-// The verdict is the last completed run's, the record last_run_ok is seeded
-// from, so the two agree; a due startup scan boots unhealthy.
-func bootDaemon(cfg *config, schedule *scheduler.Stamp, rep *reporter, st *health.Status, now time.Time) (startupDue bool) {
+// bootDaemon sets the starting verdict and answers built-in mode's schedule:
+// when the last scheduled scan that counts under CountFailed ended (zero for
+// none), and whether the startup scan is due. CountFailed keeps a failed
+// multi-hour scan from repeating on every restart. The verdict is the last
+// completed run's, the record last_run_ok is seeded from, so the two agree; a
+// due startup scan boots unhealthy.
+func bootDaemon(cfg *config, schedule *scheduler.Stamp, rep *reporter, st *health.Status, now time.Time) (lastRun time.Time, startupDue bool) {
 	builtin := cfg.Mode == modeBuiltin
-	last, _ := schedule.Last()
+	rec, _ := schedule.Last()
 	// With no completed-run record yet, external mode is idle with nothing
 	// failed and built-in mode falls back to the schedule stamp.
-	healthy := !builtin || last.OK
+	healthy := !builtin || rec.OK
 	if completed, known := rep.completed.Last(); known {
 		healthy = completed.OK
 	}
 	if builtin {
-		startupDue = schedule.Due(cfg.Interval, now, scheduler.CountFailed)
+		lastRun = schedule.LastRun(scheduler.CountFailed)
+		startupDue = lastRun.IsZero() || now.Sub(lastRun) >= cfg.Interval
 		if startupDue {
 			healthy = false
 		} else {
 			slog.Info("startup scan skipped, a completed scan survived the restart",
-				"completed", last.Time, "healthy", healthy)
+				"completed", rec.Time, "healthy", healthy)
 		}
 	}
 	st.Set(healthy)
-	return startupDue
+	return lastRun, startupDue
 }
 
-// startTicker runs the built-in interval scheduler: when the /cache record
-// says a scan is due, a startup run fires immediately; either way one run
-// then fires per interval. Disabled (closed channel returned) in external
-// mode.
-func startTicker(ctx context.Context, d *daemon, interval time.Duration, enabled, startupDue bool) <-chan struct{} {
+// startTicker runs the built-in schedule from bootDaemon's answer: from a 1s
+// interval up, the startup scan at once when startupDue, else the first scan
+// one interval after lastRun; then one scan an interval after the previous one
+// ended. Disabled (closed channel returned) in external mode.
+func startTicker(ctx context.Context, d *daemon, interval time.Duration, enabled, startupDue bool, lastRun time.Time) <-chan struct{} {
 	done := make(chan struct{})
 	if !enabled {
 		close(done)
@@ -174,19 +180,20 @@ func startTicker(ctx context.Context, d *daemon, interval time.Duration, enabled
 	}
 	go func() {
 		defer close(done)
+		// From a 1s interval up (Scheduled floors below it), startupDue and
+		// RunLoop's run at once both read lastRun against the interval, so a
+		// due boot's first loop run is the startup scan.
+		trig := triggerInterval
 		if startupDue {
-			d.reportNextRun(time.Now())
-			d.tick(triggerStartup)
+			trig = triggerStartup
 		}
 		scheduler.RunLoop(ctx, func(context.Context) {
-			d.tick(triggerInterval)
+			d.tick(trig)
+			trig = triggerInterval
 		}, scheduler.LoopOptions{
-			Interval:    interval,
-			FireOnStart: false,
-			// Phase the first tick from the recorded previous scan, so a
-			// restart neither adds a scan nor delays the cadence.
-			FirstDelay: d.stamp.Remaining(interval, time.Now(), scheduler.CountFailed),
-			Scheduled:  d.reportNextRun,
+			Cadence:   scheduler.Scheduled(interval),
+			Last:      lastRun,
+			Scheduled: d.reportNextRun,
 		})
 	}()
 	return done

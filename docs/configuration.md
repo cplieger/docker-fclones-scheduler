@@ -8,7 +8,7 @@ This page covers the three scheduling modes, the folders to scan, extra fclones 
 
 ### Built-in schedule
 
-Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, then once per interval. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and a negative value also logs a warning.
+Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second: a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and the last two also log a warning.
 
 The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. Without a persistent `/cache` volume, every start runs a scan.
 

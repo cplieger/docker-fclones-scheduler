@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/ownersock"
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // startTestDaemon binds a trigger server on a per-test socket with a fake

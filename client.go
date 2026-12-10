@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // The `scan` subcommand: a thin trigger client over the scheduler library.

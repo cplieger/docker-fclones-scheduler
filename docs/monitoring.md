@@ -35,7 +35,7 @@ Every series starts with `fclones_scheduler_`. After a restart, the last run's t
 | `reclaimed_bytes_total` | counter | | Bytes the actions freed, from fclones' rounded summary, an upper bound for `dedupe` |
 | `info` | gauge | `mode`, `action` | Always 1, with labels that name the scheduling mode and `FCLONES_ACTION` |
 | `run_deadline_timestamp_seconds` | gauge | | Unix time by which the next successful run is due: the last success, or the start when the record on `/cache` shows no success, plus twice `SCAN_INTERVAL` and twice `SCAN_TIMEOUT`. A failed run leaves it where it was. 0 with an outside scheduler, with `SCAN_INTERVAL=0` and with `SCAN_TIMEOUT=0` |
-| `next_run_timestamp_seconds` | gauge | | Unix time the built-in schedule next starts a scan, one `SCAN_INTERVAL` after the last scheduled scan, and the start itself while a startup scan is due. A triggered scan does not move it. 0 with an outside scheduler and with `SCAN_INTERVAL=0` |
+| `next_run_timestamp_seconds` | gauge | | Unix time the built-in schedule next starts a scan: one `SCAN_INTERVAL`, at least one second, after the last scheduled scan ended, or the start itself when that time had already passed. A triggered scan does not move it. 0 with an outside scheduler and with `SCAN_INTERVAL=0` |
 | `build_info` | gauge | `version` | Always 1. `version` is the release the image was built from |
 
 `result` is one of `success`, `exec_error`, `timeout`, `decode_error`, `action_no_op`, `start_error` and `lock_error`. The page also carries the Go runtime and process families (`go_*`, `process_*`) under the names Go's official Prometheus client uses, so stock Go dashboards work.

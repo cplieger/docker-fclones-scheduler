@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/scheduler/v2/trigger"
+	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
 // getReadyz serves one GET /readyz from h and returns its status.
@@ -29,12 +29,12 @@ func getReadyz(h http.Handler) int {
 func useTempPaths(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	prevSock, prevStamp, prevLock, prevReports := socketPath, completedStampPath, scanLockPath, reportDir
+	prevSock, prevStamp, prevCompleted, prevLock, prevReports := socketPath, stampPath, completedStampPath, scanLockPath, reportDir
 	socketPath = filepath.Join(dir, "sock", "trigger.sock")
-	completedStampPath = filepath.Join(dir, "last-completed")
+	stampPath, completedStampPath = filepath.Join(dir, "last-run"), filepath.Join(dir, "last-completed")
 	scanLockPath, reportDir = filepath.Join(dir, "lock"), dir
 	t.Cleanup(func() {
-		socketPath, completedStampPath, scanLockPath, reportDir = prevSock, prevStamp, prevLock, prevReports
+		socketPath, stampPath, completedStampPath, scanLockPath, reportDir = prevSock, prevStamp, prevCompleted, prevLock, prevReports
 	})
 	return socketPath
 }
