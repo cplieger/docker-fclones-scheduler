@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v2"
 	"github.com/cplieger/go/scheduler/v2"
 )
@@ -180,14 +180,17 @@ func (m *runMetrics) observe(rep *jobReport, ok bool, at time.Time) {
 	}
 }
 
-// serveOps binds the ops listener and serves reg's page and healthz on it until
-// ctx ends; stop cancels the server and waits until it has shut down. An empty
-// METRICS_LISTEN_ADDR opens no listener. A bind or host-list failure is logged once
-// and returned so the container refuses to start rather than run with no page.
-func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz http.Handler) (stop func(), err error) {
+// serveOps binds the ops listener and serves reg's page, healthz and ready on
+// it until ctx ends; stop cancels the server and waits until it has shut down.
+// With openReady, ready opens once the bind succeeds, before serving starts, and
+// closes at the cancel that starts the drain. An empty METRICS_LISTEN_ADDR opens
+// no listener. A bind or host-list failure is logged once and returned so the
+// container refuses to start rather than run with no page.
+func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz http.Handler, ready *readiness, openReady bool) (stop func(), err error) {
 	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
 		Metrics:      reg.Handler(),
 		Healthz:      healthz,
+		Readyz:       ready,
 		Setting:      "METRICS_LISTEN_ADDR",
 		Addr:         cfg.MetricsListenAddr,
 		HostsSetting: "ALLOWED_HOSTS",
@@ -199,6 +202,9 @@ func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz h
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	if openReady {
+		ready.openUntil(ctx)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

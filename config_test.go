@@ -4,10 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -271,23 +273,101 @@ func TestVerifyDirReadOnly(t *testing.T) {
 	}
 }
 
-func TestVerifyDirCreateProbeFileFails(t *testing.T) {
+// TestVerifyDirFailsWhenTheFirstWriteFails pins the probe to a real write: a
+// directory that accepts a create but no data, as a full or over-quota
+// /cache does, fails at filesafe's "write probe file" phase. RLIMIT_FSIZE=0
+// makes that directory for any UID; it binds the whole process, so the check
+// runs in a child, and Go ignores the SIGXFSZ the write raises.
+func TestVerifyDirFailsWhenTheFirstWriteFails(t *testing.T) {
+	if os.Getenv(fsizeChildEnv) != "" {
+		var lim syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
+			t.Fatal(err)
+		}
+		lim.Cur = 0
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
+			t.Fatal(err)
+		}
+		err := verifyDir(t.Context(), t.TempDir(), 5*time.Second)
+		if err == nil || !strings.Contains(err.Error(), "write probe file") {
+			t.Fatalf("verifyDir on a directory that takes no data: error = %v, want the write probe file phase", err)
+		}
+		return
+	}
 	t.Parallel()
-	// Root-safe cover of writeProbe's os.Create error branch: a directory
-	// pre-created at the probe's ".write_test" path makes os.Create fail
-	// with EISDIR for any UID, covering the branch without a root skip.
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, ".write_test"), 0o755); err != nil {
-		t.Fatalf("setup: %v", err)
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
+	cmd.Env = append(os.Environ(), fsizeChildEnv+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("child: %v\n%s", err, out)
 	}
+}
 
-	err := verifyDir(t.Context(), dir, 5*time.Second)
+// fsizeChildEnv marks TestVerifyDirFailsWhenTheFirstWriteFails's child.
+const fsizeChildEnv = "FCLONES_TEST_FSIZE_CHILD"
 
-	if err == nil {
-		t.Fatal("verifyDir with a directory occupying the .write_test probe path: error = nil, want an os.Create (EISDIR) failure")
+// TestVerifyDirLeavesExistingFilesAlone pins the probe to files it made
+// itself: a reused /cache holding a .write_test file, or a .write_test
+// symlink to a file elsewhere, keeps both with their contents, and the
+// probe leaves nothing behind.
+func TestVerifyDirLeavesExistingFilesAlone(t *testing.T) {
+	t.Parallel()
+	const contents = "operator data\n"
+	t.Run("regular file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		sentinel := filepath.Join(dir, ".write_test")
+		if err := os.WriteFile(sentinel, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := verifyDir(t.Context(), dir, 5*time.Second); err != nil {
+			t.Fatalf("verifyDir: %v", err)
+		}
+
+		if got, err := os.ReadFile(sentinel); err != nil || string(got) != contents {
+			t.Errorf("existing .write_test after verifyDir = %q, %v; want %q kept", got, err, contents)
+		}
+		assertEntries(t, dir, ".write_test")
+	})
+	t.Run("symlink", func(t *testing.T) {
+		t.Parallel()
+		dir, elsewhere := t.TempDir(), t.TempDir()
+		target := filepath.Join(elsewhere, "target")
+		if err := os.WriteFile(target, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(dir, ".write_test")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := verifyDir(t.Context(), dir, 5*time.Second); err != nil {
+			t.Fatalf("verifyDir: %v", err)
+		}
+
+		if got, err := os.ReadFile(target); err != nil || string(got) != contents {
+			t.Errorf(".write_test symlink target after verifyDir = %q, %v; want %q kept", got, err, contents)
+		}
+		if got, err := os.Readlink(link); err != nil || got != target {
+			t.Errorf(".write_test symlink after verifyDir = %q, %v; want it kept, pointing at %q", got, err, target)
+		}
+		assertEntries(t, dir, ".write_test")
+	})
+}
+
+// assertEntries fails t unless dir holds exactly the names want.
+func assertEntries(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "create") {
-		t.Errorf("verifyDir error = %q, want it to mention 'create' (the writeProbe os.Create-branch wrap)", err)
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries of %s = %q, want %q", dir, got, want)
 	}
 }
 
@@ -685,7 +765,7 @@ func TestVerifyDirTimeoutOnCancelledContext(t *testing.T) {
 	// could win the race).
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	blockingProbe := func(string) error {
+	blockingProbe := func(context.Context, string) error {
 		<-release
 		return nil
 	}
@@ -716,7 +796,7 @@ func TestVerifyDirWithProbeBoundsHungProbeByTimeout(t *testing.T) {
 		// cancellation, must bound a hung probe.
 		release := make(chan struct{})
 		t.Cleanup(func() { close(release) })
-		hungProbe := func(string) error {
+		hungProbe := func(context.Context, string) error {
 			<-release
 			return nil
 		}
@@ -775,10 +855,12 @@ func TestSetupLoggerLevels(t *testing.T) {
 	}
 }
 
+// TestVerifyDirParentNotADirectory pins a root-safe start refusal: a regular
+// file standing in for a parent path component fails at filesafe's "create
+// directory" phase, and the error names no path, because the caller logs the
+// path itself.
 func TestVerifyDirParentNotADirectory(t *testing.T) {
 	t.Parallel()
-	// A regular file standing in for a parent path component makes the
-	// write probe's os.MkdirAll fail with ENOTDIR.
 	parent := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(parent, []byte("x"), 0o644); err != nil {
 		t.Fatalf("setup: os.WriteFile: %v", err)
@@ -788,10 +870,13 @@ func TestVerifyDirParentNotADirectory(t *testing.T) {
 	err := verifyDir(t.Context(), target, 5*time.Second)
 
 	if err == nil {
-		t.Fatalf("verifyDir(%q) error = nil, want a mkdir error when a parent path component is a regular file", target)
+		t.Fatalf("verifyDir(%q) error = nil, want a refusal when a parent path component is a regular file", target)
 	}
-	if !strings.Contains(err.Error(), "mkdir") {
-		t.Errorf("verifyDir(%q) error = %q, want it to contain \"mkdir\"", target, err)
+	if !strings.Contains(err.Error(), "create directory") {
+		t.Errorf("verifyDir(%q) error = %q, want it to name the create directory phase", target, err)
+	}
+	if strings.Contains(err.Error(), parent) {
+		t.Errorf("verifyDir(%q) error = %q, want no path in it", target, err)
 	}
 }
 

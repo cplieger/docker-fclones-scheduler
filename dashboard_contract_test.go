@@ -537,15 +537,13 @@ func attentionTile(name, expr string) string {
 	return `0 * max(` + reads[0] + `)`
 }
 
-// TestDashboardAttentionTilesMirrorEveryShippedRule fails when a rule in
-// alerts/promql.yaml other than a severity: info notice has no Needs attention
-// tile, a tile names a rule the file does not hold, a notice, or a rule its
-// description does not name, a tile's query is not
-// exactly attentionTile's for its rule, the row's variable does not count
-// exactly those tiles in layout order, a tile is not hidden until its query
-// answers, or any query reads an ALERTS selector that is not one of
-// attentionReads' for a shipped rule, or a query reads a rule with
-// instance="" but not with instance="$instance".
+// TestDashboardAttentionTilesMirrorEveryShippedRule fails when a non-notice
+// rule in alerts/promql.yaml has no Needs attention tile; a tile names a rule
+// the file lacks, a notice, or a rule its description does not name; a tile's
+// query is not attentionTile's for its rule; the row's variable does not count
+// exactly those tiles in layout order; a tile shows before its query answers;
+// a query reads an ALERTS selector outside attentionReads' for a shipped rule;
+// or a query reads a rule with instance="" but not instance="$instance".
 func TestDashboardAttentionTilesMirrorEveryShippedRule(t *testing.T) {
 	d := loadDashboard(t)
 	rules := ruleExprs(t, promqlRules)

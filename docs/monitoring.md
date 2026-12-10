@@ -13,7 +13,7 @@ This page covers what docker-fclones-scheduler reports, how to get alerts from i
 
 ## Metrics
 
-Set `METRICS_LISTEN_ADDR` to an address such as `:9469`, and publish that port. The container then serves Prometheus metrics at `/metrics` and a health check at `/healthz` on it. Left unset, the image opens no port. The page has no login, so keep the port on your network. A port that another process holds stops the container at start with `cannot start the ops listener`.
+Set `METRICS_LISTEN_ADDR` to an address such as `:9469`, and publish that port. The container then serves Prometheus metrics at `/metrics`, a health check at `/healthz` and a readiness check at `/readyz` on it. Left unset, the image opens no port. The page has no login, so keep the port on your network. A port that another process holds stops the container at start with `cannot start the ops listener`.
 
 With `SCAN_INTERVAL=0` the container exits after its one run, so the page exists only while that run lasts and `FclonesDown` would fire between runs. Use `alerts/logql.yaml` in that mode.
 
@@ -77,7 +77,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `scan failed`, `action failed` | ERROR | `error`, `stderr`, with `outcome=exec_error` |
 | `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, with `outcome=timeout` |
 | `fclones report decode failed; failing the run` | ERROR | `error`, with `outcome=decode_error` |
-| `http` | INFO, or DEBUG for `/metrics` and `/healthz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
+| `http` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
 On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report. fclones' own messages reach the log with control characters and other unsafe characters shown as `\xNN`. A file name inside an fclones message cannot fake or hide a log line.
 
@@ -131,9 +131,12 @@ Each release's copy matches the metrics its image serves. Each release attaches 
 | Route | Method | Port | Login | Answers |
 | --- | --- | --- | --- | --- |
 | `/healthz` | `GET`, `HEAD` | `METRICS_LISTEN_ADDR`, unset by default | none | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
-| `/metrics` | `GET` | the same port | none, so keep the port on your network | Prometheus text format |
+| `/readyz` | `GET`, `HEAD` | the same port | none | `200` once the container takes scans, or `503` before that and while it shuts down, with no body |
+| `/metrics` | `GET`, `HEAD` | the same port | none, so keep the port on your network | Prometheus text format |
 
 **What healthy means.** The last completed run succeeded, the check of `/cache` at start passed, and the container is not shutting down. With the built-in schedule, the container is also unhealthy from start until a due startup scan succeeds. It is unhealthy too when no run has finished for twice `SCAN_INTERVAL` plus twice `SCAN_TIMEOUT`, 30 hours at the defaults. `/healthz` names which of these failed in `reasons`. [How it works](how-it-works.md#health) explains how the container decides.
+
+**What ready means.** `/readyz` answers 200 once the container can take a scan. With the built-in schedule or an outside scheduler, that is once the socket `wrapper scan` reaches is open and the scan queue behind it is running. With `SCAN_INTERVAL=0`, it is from the moment the port opens until the run ends. It answers 503 before that, and from the moment the run ends or the container starts shutting down until the port closes. It never follows a scan's result, which is what `/healthz` reports, and the container calls no other service whose outage could fail it.
 
 **Docker health.** The image checks itself every 30 seconds with `/app/wrapper health`, which reads the health file the app refreshes after each run at `/dev/shm/docker-fclones-scheduler.healthy`. If that file cannot be written, the check passes and the log says so once, while `/healthz` on the metrics listener still gives the true answer. Docker marks the container unhealthy after 3 failures, and allows 15 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container.
 
@@ -145,6 +148,6 @@ Each release's copy matches the metrics its image serves. Each release attaches 
 | Loki only | `FclonesScanStalled` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** The app opens no port unless `METRICS_LISTEN_ADDR` is set, so nothing outside the container can probe it until then. Watch Docker health, or set `METRICS_LISTEN_ADDR` and probe its `/healthz`. Check `GET http://<host>:<port>/healthz` and pass on status 200 only, without matching the body. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start. A Kubernetes liveness probe that must ignore readiness uses a `tcpSocket` probe on the port.
+**Probing from outside.** The app opens no port unless `METRICS_LISTEN_ADDR` is set, so nothing outside the container can probe it until then. Watch Docker health, or set `METRICS_LISTEN_ADDR` and probe its `/healthz`. Check `GET http://<host>:<port>/healthz` and pass on status 200 only, without matching the body. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start. In Kubernetes, point the `readinessProbe` at `httpGet` `/readyz` on the port. A liveness probe that must not follow a scan's result uses a `tcpSocket` probe on the port.
 
-**With an outside scheduler**, no deadline applies, because the container cannot know your schedule. Alert on your scheduler's own job result: `wrapper scan` exits non-zero when the scan fails. **With `SCAN_INTERVAL=0`**, the exit code is the result: 0 for a good run, non-zero for a failed, timed-out or interrupted run, or one skipped because another container held the scan lock. `METRICS_LISTEN_ADDR` still opens the port in this mode, but `/healthz` and `/metrics` answer only while the one run lasts, so a prober or a scrape sees the container as down between runs.
+**With an outside scheduler**, no deadline applies, because the container cannot know your schedule. Alert on your scheduler's own job result: `wrapper scan` exits non-zero when the scan fails. **With `SCAN_INTERVAL=0`**, the exit code is the result: 0 for a good run, non-zero for a failed, timed-out or interrupted run, or one skipped because another container held the scan lock. `METRICS_LISTEN_ADDR` still opens the port in this mode, but `/healthz`, `/readyz` and `/metrics` answer only while the one run lasts, so a prober or a scrape sees the container as down between runs.

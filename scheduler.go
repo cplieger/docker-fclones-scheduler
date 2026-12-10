@@ -441,16 +441,12 @@ func resolveActionSummary(log *slog.Logger, act action, stderrOut, stdoutOut str
 }
 
 // actionAccomplishedNothing reports whether a finished mutating action left
-// every duplicate in place. runFclonesAction is reached only when the scan
-// found duplicate groups, so a RECOGNIZED summary reporting zero processed
-// files means fclones exited 0 having done nothing -- the shape a write
-// permission problem anywhere in the scan tree produces, since fclones opens
-// each duplicate for write and only warns when that fails.
-//
-// An unrecognized summary is not evidence either way, so it stays with
-// resolveActionSummary's drift warning. That also keeps a `--dry-run` action
-// out of this: fclones reports "Would process N files and reclaim X space",
-// which ParseActionSummary does not match (measured on v0.35.0).
+// every duplicate in place. The scan found duplicates, so a RECOGNIZED summary
+// of zero processed files means fclones exited 0 having done nothing, as a
+// write permission problem in the scan tree does: fclones only warns when it
+// cannot open a duplicate for write. An unrecognized summary, a `--dry-run`
+// action's "Would process N files" included (fclones v0.35.0), proves nothing
+// and stays with resolveActionSummary's drift warning.
 func actionAccomplishedNothing(summary parsing.ActionSummary) bool {
 	return summary.Matched && summary.Files == 0
 }

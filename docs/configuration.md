@@ -114,7 +114,7 @@ services:
 
 ## The metrics page
 
-Set `METRICS_LISTEN_ADDR` to serve Prometheus metrics at `/metrics` and a health check at `/healthz`, and publish the port it names:
+Set `METRICS_LISTEN_ADDR` to serve Prometheus metrics at `/metrics`, a health check at `/healthz` and a readiness check at `/readyz`, and publish the port it names:
 
 ```yaml
 services:

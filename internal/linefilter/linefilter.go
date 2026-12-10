@@ -172,15 +172,13 @@ func escapeControlBytes(line []byte) []byte {
 	return out
 }
 
-// sanitizeControlBytes rewrites, to a visible "\xNN" escape, every C0
-// control byte (0x00-0x1F) except '\n'/'\t', DEL (0x7F), any byte not part of
-// a valid UTF-8 sequence, and every rune textsafe.IsUnsafeNonASCII refuses
-// (the C1 block, Unicode bidi controls, U+2028/U+2029). fclones renders
-// attacker-influenceable scanned filenames raw into its stderr diagnostics;
-// without this rewrite those bytes would reach an operator's terminal or
-// a log store unescaped (CWE-117 log injection / Trojan-Source). Every other valid
-// multi-byte rune (accented Latin, CJK, emoji) is forwarded verbatim. Returns
-// the input unchanged, without allocating, when it is already clean.
+// sanitizeControlBytes rewrites to a visible "\xNN" escape every C0 control
+// byte (0x00-0x1F) except '\n' and '\t', DEL (0x7F), any byte outside a valid
+// UTF-8 sequence, and every rune textsafe.IsUnsafeNonASCII refuses (C1, bidi
+// controls, U+2028, U+2029): fclones prints attacker-influenceable filenames
+// raw in its stderr, which would otherwise reach a terminal or log store
+// unescaped (CWE-117, Trojan Source). Other valid runes pass verbatim, and a
+// clean line is returned unchanged without allocating.
 func sanitizeControlBytes(line []byte) []byte {
 	// Fast path: valid UTF-8 with no C0/DEL control and no unsafe non-ASCII
 	// rune -> forward verbatim, no alloc.
