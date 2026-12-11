@@ -40,9 +40,13 @@ groups:
             a phase stuck with SCAN_TIMEOUT=0, no outside trigger with
             SCAN_INTERVAL=off, or another container holding the scan lock. Also
             check the container runs and its logs reach Loki.
+      # Only a run whose action reached its summary carries
+      # summary_recognized, so a second line filter selects those runs. A label
+      # filter after `| logfmt summary_recognized` would drop every line under
+      # `by (container)` (grafana/loki#11334), and the rule would never fire.
       - alert: FclonesFormatDrift
         expr: |
-          last_over_time({container="fclones"} |= `msg="run finished"` | logfmt summary_recognized | summary_recognized != "" | unwrap summary_recognized [30h]) by (container) == 0
+          last_over_time({container="fclones"} |= `msg="run finished"` |= `summary_recognized=` | logfmt summary_recognized | unwrap summary_recognized [30h]) by (container) == 0
         for: 0m
         labels:
           severity: warning
