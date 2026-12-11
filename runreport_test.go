@@ -145,8 +145,6 @@ func runThrough(t *testing.T, p *runPath) pathRun {
 	return pathRun{reg: reg, action: cfg.Action, output: buf.String(), records: runFinishedRecords(t, buf.String()), healthy: healthy, healthSet: healthy != pre, preHealthy: pre}
 }
 
-// runFinishedRecords returns the logfmt fields of every run finished record in
-// out.
 // testReporter is a reporter that writes st, a fresh registry and a
 // completed-run record under the test's own directory.
 func testReporter(t *testing.T, st *health.Status) *reporter {
@@ -166,6 +164,8 @@ func testReporterOn(t *testing.T, st *health.Status, cfg *config) (*reporter, *m
 	}, reg
 }
 
+// runFinishedRecords returns the logfmt fields of every run finished record in
+// out.
 func runFinishedRecords(t *testing.T, out string) []map[string]string {
 	t.Helper()
 	var records []map[string]string

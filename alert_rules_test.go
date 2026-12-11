@@ -76,9 +76,9 @@ func logqlRuleNamed(t *testing.T, name string) logqlRule {
 }
 
 // TestLogQLRulesReadTheRunFinishedRecord checks the LogQL rules against the
-// lines every completed run path writes, and that each rule selects lines by
-// the run finished message alone or with a presence filter (`<field>=`) on
-// the field it unwraps.
+// lines every completed run path writes. CheckLogQL does not pin a rule's line
+// filters, so the loop does: each is the run finished message or a presence
+// filter (`<field>=`) on the field the rule unwraps.
 func TestLogQLRulesReadTheRunFinishedRecord(t *testing.T) {
 	var lines []string
 	for i := range runPaths {
