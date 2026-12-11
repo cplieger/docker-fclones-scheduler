@@ -298,6 +298,7 @@ var (
 	variableRe        = regexp.MustCompile(`\$\{?\w+(?::\w+)?\}?`)
 	labelValuesRe     = regexp.MustCompile(`label_values\(([^,]+),\s*\w+\)`)
 	functionRe        = regexp.MustCompile(`\b[a-z_]+\s*\(`)
+	promRangeRe       = regexp.MustCompile(`\[[^\]]*\]`)
 	dashIdentRe       = regexp.MustCompile(`\b[a-zA-Z_:][a-zA-Z0-9_:]*\b`)
 	alertsRe          = regexp.MustCompile(`ALERTS\{alertname="(\w+)"`)
 	legendLabelRe     = regexp.MustCompile(`\{\{\s*(\w+)\s*\}\}`)
