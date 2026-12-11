@@ -10,7 +10,7 @@ import (
 
 // runFinishedMsg is the message of the one record each completed run writes.
 // The shipped log rules select the record by it and read its fields by name,
-// so both are its contract (TestLogQLRulesReadNumericRunFinishedFields).
+// so both are its contract (TestLogQLRulesReadTheRunFinishedRecord).
 const runFinishedMsg = "run finished"
 
 // runResult is how a run ended. The completed values are success and the six

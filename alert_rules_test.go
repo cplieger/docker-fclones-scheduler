@@ -1,18 +1,19 @@
 package main
 
 import (
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/health/v2"
 )
 
-// logqlRule is one rule of alerts/logql.yaml, read as text: the repo carries
-// no YAML parser and the file's shape is fixed by its own header.
+const logqlRules = "alerts/logql.yaml"
+
+// logqlRule is one rule of alerts/logql.yaml, with the parts evaluate reads.
 type logqlRule struct {
 	name      string
 	expr      string
@@ -35,20 +36,10 @@ var (
 
 func readLogQLRules(t *testing.T) []logqlRule {
 	t.Helper()
-	raw, err := os.ReadFile("alerts/logql.yaml")
-	if err != nil {
-		t.Fatalf("reading the shipped LogQL rules: %v", err)
-	}
 	var rules []logqlRule
-	for _, block := range strings.Split(string(raw), "- alert: ")[1:] {
-		name, rest, _ := strings.Cut(block, "\n")
-		_, expr, found := strings.Cut(rest, "expr: |\n")
-		if !found {
-			t.Fatalf("%s has no block expr", name)
-		}
-		expr, _, _ = strings.Cut(expr, "for:")
-		expr = strings.TrimSpace(expr)
-		rule := logqlRule{name: strings.TrimSpace(name), expr: expr}
+	for _, r := range alertrules.Load(t, logqlRules) {
+		expr := strings.TrimSpace(r.Expr)
+		rule := logqlRule{name: r.Alert, expr: expr}
 		if m := unwrapRe.FindStringSubmatch(expr); m != nil {
 			rule.field = m[1]
 		}
@@ -70,9 +61,6 @@ func readLogQLRules(t *testing.T) []logqlRule {
 		}
 		rules = append(rules, rule)
 	}
-	if len(rules) == 0 {
-		t.Fatal("alerts/logql.yaml defines no rule")
-	}
 	return rules
 }
 
@@ -83,58 +71,50 @@ func logqlRuleNamed(t *testing.T, name string) logqlRule {
 			return r
 		}
 	}
-	t.Fatalf("alerts/logql.yaml has no %s rule", name)
+	t.Fatalf("%s has no %s rule", logqlRules, name)
 	return logqlRule{}
 }
 
-// TestLogQLRulesReadNumericRunFinishedFields binds every LogQL rule to the
-// record: each selects lines by the record's message, and each field a rule
-// unwraps is a number on every record that carries it. A rule with no
-// presence filter (a second line filter `<field>=`) unwraps a field every
-// record carries, because Loki fails the query on a line that lacks it.
-func TestLogQLRulesReadNumericRunFinishedFields(t *testing.T) {
-	var records []map[string]string
+// TestLogQLRulesReadTheRunFinishedRecord checks the LogQL rules against the
+// lines every completed run path writes, and that each rule selects lines by
+// the run finished message alone or with a presence filter (`<field>=`) on
+// the field it unwraps.
+func TestLogQLRulesReadTheRunFinishedRecord(t *testing.T) {
+	var lines []string
 	for i := range runPaths {
-		if runPaths[i].completed {
-			records = append(records, runThrough(t, &runPaths[i]).records...)
+		if !runPaths[i].completed {
+			continue
 		}
+		out := runThrough(t, &runPaths[i]).output
+		lines = append(lines, strings.Split(strings.TrimSpace(out), "\n")...)
 	}
+	alertrules.CheckLogQL(t, "alerts", alertrules.LogQL{
+		Lines:       lines,
+		Alternative: true,
+		Unpaired:    oneSided,
+		Released: map[string]string{
+			"FclonesRunFailed":              "",
+			"FclonesScanStalled":            "",
+			"FclonesFormatDrift":            "",
+			"FclonesSpaceReclaimed":         "",
+			"FclonesActionReclaimedNothing": "FclonesRunFailed",
+			"FclonesLinkEstablished":        "FclonesSpaceReclaimed",
+		},
+	})
 	wantFilter := `msg="` + runFinishedMsg + `"`
 	for _, rule := range readLogQLRules(t) {
-		t.Run(rule.name, func(t *testing.T) {
-			filters := filterRe.FindAllStringSubmatch(rule.expr, -1)
-			if len(filters) == 0 {
-				t.Errorf("%s has no line filter", rule.name)
+		filters := filterRe.FindAllStringSubmatch(rule.expr, -1)
+		if len(filters) == 0 {
+			t.Errorf("%s has no line filter", rule.name)
+		}
+		for _, m := range filters {
+			if m[1] != wantFilter && (rule.present == "" || m[1] != rule.present+"=") {
+				t.Errorf("%s filters on %q, want %q", rule.name, m[1], wantFilter)
 			}
-			for _, m := range filters {
-				if m[1] != wantFilter && (rule.present == "" || m[1] != rule.present+"=") {
-					t.Errorf("%s filters on %q, want %q", rule.name, m[1], wantFilter)
-				}
-			}
-			if rule.field == "" {
-				return
-			}
-			if rule.present != "" && rule.present != rule.field {
-				t.Errorf("%s filters on %q being present but unwraps %q", rule.name, rule.present, rule.field)
-			}
-			carried := 0
-			for _, rec := range records {
-				value, ok := rec[rule.field]
-				if !ok {
-					if rule.present == "" {
-						t.Errorf("%s unwraps %q, which the %s record lacks", rule.name, rule.field, rec["result"])
-					}
-					continue
-				}
-				carried++
-				if _, err := strconv.ParseFloat(value, 64); err != nil {
-					t.Errorf("%s unwraps %q, which a record carries as %q, not a number", rule.name, rule.field, value)
-				}
-			}
-			if carried == 0 {
-				t.Errorf("%s unwraps %q, which no run finished record carries", rule.name, rule.field)
-			}
-		})
+		}
+		if rule.present != "" && rule.present != rule.field {
+			t.Errorf("%s filters on %q being present but unwraps %q", rule.name, rule.present, rule.field)
+		}
 	}
 }
 
