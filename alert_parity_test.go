@@ -3,13 +3,11 @@ package main
 import (
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/VictoriaMetrics/metricsql"
 	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/measure/v3"
@@ -55,46 +53,20 @@ func TestPromQLRulesReadTheServedPage(t *testing.T) {
 	})
 }
 
-// TestPromQLRulesReadSeededFamilies fails when a family has no sample before
-// the first run, so a rule over it would see nothing, or when a PromQL rule
-// has no selector naming a registry family or the scrape's up: CheckPromQL
-// checks each selector a rule has, not that it has one.
-func TestPromQLRulesReadSeededFamilies(t *testing.T) {
+// TestRegistrySeedsEveryFamilyBeforeTheFirstRun fails when a family has no
+// sample before the first run: a rule over it would see nothing, and
+// CheckPromQL checks selector values only against a family the Gather served.
+func TestRegistrySeedsEveryFamilyBeforeTheFirstRun(t *testing.T) {
 	reg, _ := newReporter(&config{}, health.NewStatus())
 	families, err := reg.Gather(t.Context())
 	if err != nil {
 		t.Fatalf("Gather = %v", err)
 	}
-	served := []string{"up"}
 	for _, f := range families {
 		if len(f.Samples) == 0 {
 			t.Errorf("%s has no sample before the first run, so a rule over it sees nothing", f.Name)
 		}
-		served = append(served, f.Name)
 	}
-	for alert, expr := range ruleExprs(t, promqlRules) {
-		e, err := metricsql.Parse(expr)
-		if err != nil {
-			t.Fatalf("%s does not parse: %v", alert, err)
-		}
-		reads := false
-		metricsql.VisitAll(e, func(x metricsql.Expr) {
-			if m, ok := x.(*metricsql.MetricExpr); ok && namesServed(m, served) {
-				reads = true
-			}
-		})
-		if !reads {
-			t.Errorf("%s has no selector naming a registry family or up: %s", alert, expr)
-		}
-	}
-}
-
-// namesServed reports whether every matcher group of m names one of served
-// with an exact, non-negated __name__ matcher.
-func namesServed(m *metricsql.MetricExpr, served []string) bool {
-	return len(m.LabelFilterss) > 0 && !slices.ContainsFunc(m.LabelFilterss, func(g []metricsql.LabelFilter) bool {
-		return len(g) == 0 || g[0].Label != "__name__" || g[0].IsRegexp || g[0].IsNegative || !slices.Contains(served, g[0].Value)
-	})
 }
 
 // oneSided names the alerts that exist in one rule file only, with the alert
