@@ -28,18 +28,17 @@ import (
 
 // config holds all user-configurable settings loaded from environment variables.
 type config struct {
-	ScanPath   string
-	Args       string
-	Action     action
-	ActionArgs string
+	// AllowedHosts is the ops listener's Host allowlist, from allowedHosts.
+	AllowedHosts *httpserver.HostPolicy
+	ScanPath     string
+	Args         string
+	Action       action
+	ActionArgs   string
 	// MetricsListenAddr is METRICS_LISTEN_ADDR read as httpserver.ListenAddr reads it;
 	// empty opens no listener.
 	MetricsListenAddr string
-	// AllowedHosts are ALLOWED_HOSTS' entries for the ops listener; none
-	// serves every Host.
-	AllowedHosts []string
-	Interval     time.Duration
-	PhaseTimeout time.Duration
+	Interval          time.Duration
+	PhaseTimeout      time.Duration
 
 	// Mode is derived from SCAN_INTERVAL (see parseInterval); Interval is
 	// consulted only in modeBuiltin.
@@ -220,8 +219,24 @@ func loadConfig() (config, error) {
 		ActionArgs:        actionArgs,
 		PhaseTimeout:      scanTimeout,
 		MetricsListenAddr: httpserver.ListenAddr(os.Getenv("METRICS_LISTEN_ADDR"), ""),
-		AllowedHosts:      strings.Split(os.Getenv("ALLOWED_HOSTS"), ","),
+		AllowedHosts:      allowedHosts(os.Getenv("ALLOWED_HOSTS")),
 	}, nil
+}
+
+// allowedHosts parses ALLOWED_HOSTS into the ops listener's Host allowlist. An
+// entry no Host can match is dropped and logged by its one-based position,
+// never its text, which can hold a credential; the other entries still apply.
+func allowedHosts(raw string) *httpserver.HostPolicy {
+	policy, invalid := httpserver.ParseHostList(strings.Split(raw, ","))
+	if len(invalid) > 0 {
+		positions := make([]int, len(invalid))
+		for i, index := range invalid {
+			positions[i] = index + 1
+		}
+		slog.Warn("ALLOWED_HOSTS entries dropped", "setting", "ALLOWED_HOSTS", "positions", positions,
+			"want", "a bare host name or IP address, with no scheme, path, CIDR prefix or wildcard")
+	}
+	return policy
 }
 
 // parseInterval interprets SCAN_INTERVAL into the built-in scan interval and

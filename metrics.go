@@ -186,21 +186,20 @@ func (m *runMetrics) observe(rep *jobReport, ok bool, at time.Time) {
 // it until ctx ends; stop cancels the server and waits until it has shut down.
 // With openReady, ready opens once the bind succeeds, before serving starts, and
 // closes at the cancel that starts the drain. An empty METRICS_LISTEN_ADDR opens
-// no listener. A bind or host-list failure is logged once and returned so the
-// container refuses to start rather than run with no page.
+// no listener. A bind failure is logged once and returned so the container
+// refuses to start rather than run with no page.
 func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz http.Handler, ready *readiness, openReady bool) (stop func(), err error) {
 	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
-		Metrics:      reg.Handler(),
-		Healthz:      healthz,
-		Readyz:       ready,
-		Setting:      "METRICS_LISTEN_ADDR",
-		Addr:         cfg.MetricsListenAddr,
-		HostsSetting: "ALLOWED_HOSTS",
-		Hosts:        cfg.AllowedHosts,
+		Metrics:    reg.Handler(),
+		Healthz:    healthz,
+		Readyz:     ready,
+		Setting:    "METRICS_LISTEN_ADDR",
+		Addr:       cfg.MetricsListenAddr,
+		HostPolicy: func() *httpserver.HostPolicy { return cfg.AllowedHosts },
 	})
 	if err != nil {
 		slog.Error("cannot start the ops listener; refusing to start",
-			"setting", opsFailingSetting(cfg), logKeyOutcome, "config_error", "error", err)
+			"setting", "METRICS_LISTEN_ADDR", logKeyOutcome, "config_error", "error", err)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -218,15 +217,4 @@ func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz h
 		cancel()
 		<-done
 	}, nil
-}
-
-// opsFailingSetting names the variable a ListenOps refusal came from.
-// ListenOps checks ALLOWED_HOSTS before it binds and returns no typed error,
-// so a host list ParseHostList refuses is the cause; otherwise the address
-// failed to bind.
-func opsFailingSetting(cfg *config) string {
-	if _, invalid := httpserver.ParseHostList(cfg.AllowedHosts); len(invalid) > 0 {
-		return "ALLOWED_HOSTS"
-	}
-	return "METRICS_LISTEN_ADDR"
 }

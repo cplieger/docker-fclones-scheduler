@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"io"
 	"log/slog"
@@ -413,14 +412,12 @@ func TestNextRunGauge(t *testing.T) {
 	}
 }
 
-// TestServeOps_namesTheFailingSetting pins the setting attribute of the
-// refusal to the variable that failed: ALLOWED_HOSTS when the host list has
-// an entry no Host can match (ListenOps refuses it before binding), and
-// METRICS_LISTEN_ADDR when the address cannot be bound. The record carries
-// exactly setting, outcome and error, and no refused value reaches the
+// TestServeOps_bindRefusalNamesTheSetting pins the refusal of an address the
+// container cannot listen on: the record carries exactly setting
+// (METRICS_LISTEN_ADDR), outcome and error, and no refused value reaches the
 // returned error or the rendered record, the library's error included (rule
 // 10.2). An occupied port's refused value is the real address and its port.
-func TestServeOps_namesTheFailingSetting(t *testing.T) {
+func TestServeOps_bindRefusalNamesTheSetting(t *testing.T) {
 	const canary = "canary-9d1e-secret"
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -433,25 +430,23 @@ func TestServeOps_namesTheFailingSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name, addr, wantSetting string
-		hosts, refused          []string
+		name, addr string
+		refused    []string
 	}{
-		{"host list refused", "", "ALLOWED_HOSTS", []string{"fclones.lan", "https://" + canary + "/"}, []string{canary}},
-		{"address taken", takenAddr, "METRICS_LISTEN_ADDR", nil, []string{takenAddr, takenPort}},
-		{"address malformed", canary + ":port", "METRICS_LISTEN_ADDR", nil, []string{canary}},
+		{"address taken", takenAddr, []string{takenAddr, takenPort}},
+		{"address malformed", canary + ":port", []string{canary}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := capture.Default(t)
-			addr := cmp.Or(tt.addr, freeAddr(t))
 			st := health.NewStatus()
-			cfg := &config{Action: actionLink, MetricsListenAddr: addr, AllowedHosts: tt.hosts}
+			cfg := &config{Action: actionLink, MetricsListenAddr: tt.addr}
 			reg, _ := newReporter(cfg, st)
 
 			stop, err := serveOps(t.Context(), cfg, reg, newHealthz(st, cfg), &readiness{}, false)
 			if err == nil {
 				stop()
-				t.Fatalf("serveOps(%q, hosts %q) = nil error, want a refusal", addr, tt.hosts)
+				t.Fatalf("serveOps(%q) = nil error, want a refusal", tt.addr)
 			}
 			for _, v := range tt.refused {
 				if strings.Contains(err.Error(), v) {
@@ -465,8 +460,8 @@ func TestServeOps_namesTheFailingSetting(t *testing.T) {
 			if got := rec.CountLevel(slog.LevelError, msg); got != 1 {
 				t.Errorf("%q at ERROR = %d, want 1", msg, got)
 			}
-			if got, _ := rec.AttrValueExact(msg, "setting"); got != tt.wantSetting {
-				t.Errorf("setting = %q, want %q", got, tt.wantSetting)
+			if got, _ := rec.AttrValueExact(msg, "setting"); got != "METRICS_LISTEN_ADDR" {
+				t.Errorf("setting = %q, want METRICS_LISTEN_ADDR", got)
 			}
 			if got, _ := rec.AttrValueExact(msg, logKeyOutcome); got != "config_error" {
 				t.Errorf("%s = %q, want config_error", logKeyOutcome, got)
@@ -495,4 +490,114 @@ func TestServeOps_namesTheFailingSetting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAllowedHosts pins ALLOWED_HOSTS from loadConfig to the ops listener: a
+// malformed entry is dropped with one warning naming the setting and its
+// one-based position, never its text, the other entries still apply, and a
+// request from the container itself passes whatever the list holds.
+func TestAllowedHosts(t *testing.T) {
+	const canary = "canary-5b2c-secret"
+	tests := []struct {
+		name, raw       string
+		wantPositions   string
+		served, refused []string
+	}{
+		{"unset", "", "", nil, []string{"fclones", "192.0.2.10"}},
+		{
+			"a malformed entry is dropped", "fclones, https://" + canary + "/ ,192.0.2.10," + canary + "/8", "[2 4]",
+			[]string{"fclones", "fclones:9469", "192.0.2.10:9469"},
+			[]string{"attacker.example", canary},
+		},
+		{"an all-malformed list", "http://fclones,10.0.0.0/8", "[1 2]", nil, []string{"fclones", "10.0.0.1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := capture.Default(t)
+			setCleanFclonesEnv(t)
+			t.Setenv("ALLOWED_HOSTS", tt.raw)
+			cfg, err := loadConfig()
+			if err != nil {
+				t.Fatalf("loadConfig(ALLOWED_HOSTS=%q) error = %v, want a start", tt.raw, err)
+			}
+			wantDropWarning(t, rec, tt.wantPositions, canary)
+
+			addr := freeAddr(t)
+			st := health.NewStatus()
+			reg, _ := newReporter(&cfg, st)
+			stop, err := serveOps(t.Context(), withOps(&cfg, addr), reg, newHealthz(st, &cfg), &readiness{}, false)
+			if err != nil {
+				t.Fatalf("serveOps(ALLOWED_HOSTS=%q) error = %v, want a start", tt.raw, err)
+			}
+			defer stop()
+			if status, _ := getWithHost(t, addr, ""); status != http.StatusOK {
+				t.Errorf("a request from the container itself = %d, want 200", status)
+			}
+			for _, host := range tt.served {
+				if status, _ := getWithHost(t, addr, host); status != http.StatusOK {
+					t.Errorf("Host %q = %d, want 200", host, status)
+				}
+			}
+			for _, host := range tt.refused {
+				if status, body := getWithHost(t, addr, host); status != http.StatusForbidden || !strings.Contains(body, "host_not_allowed") {
+					t.Errorf("Host %q = %d %q, want 403 host_not_allowed", host, status, body)
+				}
+			}
+		})
+	}
+}
+
+// wantDropWarning checks the one start warning for dropped ALLOWED_HOSTS
+// entries: absent when positions is empty, else at WARN with exactly the
+// rendered positions and without the canary from the entries' text.
+func wantDropWarning(t *testing.T, rec *capture.Recorder, positions, canary string) {
+	t.Helper()
+	const msg = "ALLOWED_HOSTS entries dropped"
+	if positions == "" {
+		if n := rec.CountExact(msg); n != 0 {
+			t.Errorf("%q records = %d, want none; records: %q", msg, n, rec.Messages())
+		}
+		return
+	}
+	if n := rec.CountExact(msg); n != 1 {
+		t.Fatalf("%q records = %d, want 1; records: %q", msg, n, rec.Messages())
+	}
+	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
+		t.Errorf("%q at WARN = %d, want 1", msg, got)
+	}
+	if got, _ := rec.AttrValueExact(msg, "setting"); got != "ALLOWED_HOSTS" {
+		t.Errorf("setting = %q, want ALLOWED_HOSTS", got)
+	}
+	if got, _ := rec.AttrValueExact(msg, "positions"); got != positions {
+		t.Errorf("positions = %q, want %q", got, positions)
+	}
+	for _, r := range rec.Records() {
+		var rendered strings.Builder
+		if err := slog.NewTextHandler(&rendered, &slog.HandlerOptions{ReplaceAttr: dropTime}).Handle(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(rendered.String(), canary) {
+			t.Errorf("start log %q carries a dropped entry's text", rendered.String())
+		}
+	}
+}
+
+// getWithHost asks GET /metrics on addr with host as the Host header, or the
+// address itself when host is empty, and returns the status and body.
+func getWithHost(t *testing.T, addr, host string) (status int, body string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/metrics", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "" {
+		req.Host = host
+	}
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("GET /metrics with Host %q: %v", host, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
 }
