@@ -55,7 +55,8 @@ func TestPromQLRulesReadTheServedPage(t *testing.T) {
 
 // TestRegistrySeedsEveryFamilyBeforeTheFirstRun fails when a family has no
 // sample before the first run: a rule over it would see nothing, and
-// CheckPromQL checks selector values only against a family the Gather served.
+// CheckPromQL checks a label without declared values only against a family the
+// Gather served.
 func TestRegistrySeedsEveryFamilyBeforeTheFirstRun(t *testing.T) {
 	reg, _ := newReporter(&config{}, health.NewStatus())
 	families, err := reg.Gather(t.Context())
