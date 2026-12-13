@@ -20,7 +20,7 @@ The container reads the report strictly. A report that is cut short, has no stat
 
 When the scan found duplicates and `FCLONES_ACTION` is not `group`, the second phase passes the same report to `fclones link`, `remove` or `dedupe` with `FCLONES_ACTION_ARGS`. The container then reads the action's summary line for the number of files processed and the space freed. When it does not recognize that line, it logs `possible fclones format drift`. fclones opens each duplicate for writing and only warns when that fails. So an action that found duplicates and processed none of them fails the run with `action reclaimed nothing`. For `dedupe`, fclones reports the space freed as an upper bound, and the `action complete` line then carries `reclaimed_estimated=true`.
 
-To replace a copy with a link, fclones first renames the copy to a temporary name in the same folder, made of its name, a dot and 24 random characters. It then creates the link and deletes the renamed copy. If creating the link fails, fclones renames the copy back. A run stopped between those steps can leave a copy under its temporary name, but its data is still on disk.
+To replace a copy with a link, fclones first renames the copy to a temporary name in the same folder. That name is the copy's name, a dot and 24 random characters. It then creates the link and deletes the renamed copy. If creating the link fails, fclones renames the copy back. A run stopped between those steps can leave a copy under its temporary name, but its data is still on disk.
 
 When the run ends, the container hands its verdict to its health state, the metrics and the `run finished` record in one step, so the three always agree. [Monitoring and alerts](monitoring.md#the-run-finished-record) lists the record's fields.
 
@@ -31,14 +31,14 @@ Each phase runs under `SCAN_TIMEOUT`, `12h` by default. A stop signal ends the r
 With the built-in schedule, the container writes the time and the result of each scheduled scan to `/cache/.docker-fclones-scheduler-last-run`. At start it reads that record:
 
 - When the last scan finished less than one `SCAN_INTERVAL` ago, the startup scan is skipped, and the next scan comes one interval after the last one. A restart therefore neither adds a scan nor delays the next one.
-- A failed scan also counts as the scan for its interval. A restart does not repeat it, and the next scheduled scan is the retry, because repeating a failed scan of several hours on every restart would cost the same hours again.
+- A failed scan also counts as the scan for its interval. A restart does not repeat it, and the next scheduled scan is the retry. Repeating a failed scan of several hours on every restart would cost the same hours again.
 - With no record, or a record older than one interval, the container scans at once.
 
 Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. Without a persistent `/cache` volume the record is lost on every recreate, and every start runs a scan.
 
 ## Health
 
-The main process keeps its health verdict in memory and writes a copy to the health file `/dev/shm/docker-fclones-scheduler.healthy` each time the verdict is set, at start and after each run. The healthcheck runs `/app/wrapper health`, which reads that file. The container turns unhealthy when:
+The main process keeps its health verdict in memory. It writes a copy to the health file `/dev/shm/docker-fclones-scheduler.healthy` each time the verdict is set, at start and after each run. The healthcheck runs `/app/wrapper health`, which reads that file. The container turns unhealthy when:
 
 - fclones exits non-zero, for example because a scan path is missing, permission is denied or the cache is corrupt.
 - The action phase fails, for example on a hardlink across filesystems.
@@ -50,7 +50,7 @@ It turns healthy again on the next successful scan, with no restart. A scan inte
 
 The state at start follows the last completed run, scheduled or triggered, which the container records in `/cache/.docker-fclones-scheduler-last-completed`. A container whose last completed run succeeded starts healthy, and one whose last completed run failed starts unhealthy. So a good triggered run after a failed scheduled scan starts healthy, and a failed triggered run after a good scheduled scan starts unhealthy.
 
-With the built-in schedule, a startup scan that is due overrides that record. The container then starts unhealthy, scans, and turns healthy when that scan succeeds. When the startup scan is skipped and the last completed run failed, the container stays unhealthy until the next good run, at most one `SCAN_INTERVAL` after the start for a scheduled one.
+With the built-in schedule, a startup scan that is due overrides that record. The container then starts unhealthy, scans, and turns healthy when that scan succeeds. When the startup scan is skipped and the last completed run failed, the container stays unhealthy until the next good run. The next scheduled run comes at most one `SCAN_INTERVAL` after the start.
 
 The built-in schedule also sets a deadline of `2 x SCAN_INTERVAL + 2 x SCAN_TIMEOUT` on a healthy verdict. A healthy verdict older than that means the schedule has stopped, and the healthcheck reports unhealthy. The metrics page serves the same deadline as `fclones_scheduler_run_deadline_timestamp_seconds`, but counted from the last success on `/cache`. The healthcheck counts from its last good scan or the container's start, whichever is later, so after a restart the stall alert can fire first. With `SCAN_TIMEOUT=0` there is no deadline, because a run then has no time limit.
 
