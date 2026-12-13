@@ -1,19 +1,19 @@
 # Monitoring and alerts
 
-This page covers what docker-fclones-scheduler reports, how to get alerts from it and who tells you when it stops. docker-fclones-scheduler writes one `run finished` record per run to its log and can serve a Prometheus metrics page. The same alerts ship twice, in [`alerts/promql.yaml`](../alerts/promql.yaml) for a metric store and in [`alerts/logql.yaml`](../alerts/logql.yaml) for Loki. Load one of the two. A [Grafana dashboard](#dashboard) of the metrics ships beside them.
+This page covers what docker-fclones-scheduler reports, how to get alerts from it and who tells you when it stops. It writes one `run finished` record per run to its log and can serve a Prometheus metrics page. The same alerts ship twice, in [`alerts/promql.yaml`](../alerts/promql.yaml) for a metric store and in [`alerts/logql.yaml`](../alerts/logql.yaml) for Loki. Load one of the two. A Grafana dashboard of the metrics ships beside them, and [The Grafana dashboard](dashboard.md) describes it.
 
 ## What you get
 
 | You run | You get | You set up |
 | --- | --- | --- |
-| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | Five alerts, `FclonesDown` included, and a Grafana dashboard of each run and the space it freed | `METRICS_LISTEN_ADDR`, a scrape job named `fclones`, and `alerts/promql.yaml` |
+| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | Five alerts, `FclonesDown` included, and a [Grafana dashboard](dashboard.md) of each run and the space it freed | `METRICS_LISTEN_ADDR`, a scrape job named `fclones`, and `alerts/promql.yaml` |
 | Loki and Alertmanager, no metric store | Four alerts, all but `FclonesDown`, which `FclonesScanStalled` covers | `alerts/logql.yaml`, with `LOG_LEVEL` left at `info` |
 | Grafana-managed alerting only | The same alerts, as Grafana rules | One of the two files imported into Grafana, with its data source |
 | Docker or Unraid only | The container log and Docker's health status, which notify nobody | `METRICS_LISTEN_ADDR` and an uptime prober on `/healthz`, or something that watches Docker health |
 
 ## Metrics
 
-Set `METRICS_LISTEN_ADDR` to an address such as `:9469`, and publish that port. The container then serves Prometheus metrics at `/metrics`, a health check at `/healthz` and a readiness check at `/readyz` on it. Left unset, the image opens no port. The page has no login, so keep the port on your network. A port that another process holds stops the container at start with `cannot start the ops listener`.
+Set `METRICS_LISTEN_ADDR` to an address such as `:9469`, and publish that port. The container then serves Prometheus metrics at `/metrics`, a health check at `/healthz` and a readiness check at `/readyz` on it. Left unset, the image opens no port. The page has no login, so keep the port on your network.
 
 List the name your scraper uses, such as the compose service name `fclones` for the target `fclones:9469`, in `ALLOWED_HOSTS`. A request with any other `Host` gets `403` with the code `host_not_allowed`, as [The metrics page](configuration.md#the-metrics-page) explains.
 
@@ -36,9 +36,13 @@ Every series starts with `fclones_scheduler_`. After a restart, the last run's t
 | `files_processed_total` | counter | | Duplicate files the actions linked, removed or deduplicated |
 | `reclaimed_bytes_total` | counter | | Bytes the actions freed, from fclones' rounded summary, an upper bound for `dedupe` |
 | `info` | gauge | `mode`, `action` | Always 1, with labels that name the scheduling mode and `FCLONES_ACTION` |
-| `run_deadline_timestamp_seconds` | gauge | | Unix time by which the next successful run is due: the last success, or the start when the record on `/cache` shows no success, plus twice `SCAN_INTERVAL` and twice `SCAN_TIMEOUT`. A failed run leaves it where it was. 0 with an outside scheduler, with `SCAN_INTERVAL=0` and with `SCAN_TIMEOUT=0` |
-| `next_run_timestamp_seconds` | gauge | | Unix time the built-in schedule next starts a scan: one `SCAN_INTERVAL`, at least one second, after the last scheduled scan ended, or the start itself when that time had already passed. A triggered scan does not move it. 0 with an outside scheduler and with `SCAN_INTERVAL=0` |
+| `run_deadline_timestamp_seconds` | gauge | | Unix time by which the next successful run is due, as below the table |
+| `next_run_timestamp_seconds` | gauge | | Unix time the built-in schedule next starts a scan, as below the table |
 | `build_info` | gauge | `version` | Always 1. `version` is the release the image was built from |
+
+The run deadline is the last success, or the start when the record on `/cache` shows no success, plus twice `SCAN_INTERVAL` and twice `SCAN_TIMEOUT`. A failed run leaves it where it was. It reads 0 with an outside scheduler, with `SCAN_INTERVAL=0` and with `SCAN_TIMEOUT=0`.
+
+The next scheduled scan starts one `SCAN_INTERVAL`, at least one second, after the last scheduled scan ended, or at the start itself when that time had already passed. A triggered scan does not move it. `next_run_timestamp_seconds` reads 0 with an outside scheduler and with `SCAN_INTERVAL=0`.
 
 `result` is one of `success`, `exec_error`, `timeout`, `decode_error`, `action_no_op`, `start_error` and `lock_error`. The page also carries the Go runtime and process families (`go_*`, `process_*`) under the names Go's official Prometheus client uses, so stock Go dashboards work.
 
@@ -83,23 +87,23 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `httpserver: host not allowed` | WARN | `host`, `reason`, `remote`, for a request whose `Host` `ALLOWED_HOSTS` does not list |
 | `http` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
-On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report. fclones' own messages reach the log with control characters and other unsafe characters shown as `\xNN`. A file name inside an fclones message cannot fake or hide a log line.
+On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report. Messages from fclones reach the log with control characters and other unsafe characters shown as `\xNN`. A file name inside an fclones message cannot fake or hide a log line.
 
 With an outside scheduler, the `wrapper scan` command writes only its own short lines, `triggered scan accepted`, `triggered scan started` and `triggered scan complete` or `triggered scan failed`, to the log of whatever ran it. The scan's full output and its `run finished` record still go to the container log.
 
 ## Alerting
 
-Load `alerts/promql.yaml` into Prometheus or the Mimir ruler, or `alerts/logql.yaml` into Loki's ruler, not both. They hold the same alerts under the same names, so both loaded would notify twice. `FclonesDown` exists only in `alerts/promql.yaml`. In `alerts/logql.yaml`, `FclonesScanStalled` covers a stopped container. [Loading metric alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-metric-alert-rules) and [Loading an app's alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-an-apps-alert-rules) show how. Both files work with the built-in schedule and with an outside scheduler, because every run happens in the container's main process.
+Load `alerts/promql.yaml` into Prometheus or the Mimir ruler, or `alerts/logql.yaml` into Loki's ruler, not both. They hold the same alerts under the same names, so both loaded would notify twice. `FclonesDown` exists only in `alerts/promql.yaml`. In `alerts/logql.yaml`, `FclonesScanStalled` covers a stopped container. [Loading metric alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-metric-alert-rules) and [Loading an app's alert rules](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#loading-an-apps-alert-rules) show how. [How it works](how-it-works.md#one-process-runs-every-scan) says why both files work with either scheduler.
 
 | Alert | Fires when | Severity |
 | --- | --- | --- |
 | `FclonesDown` | Prometheus has not scraped the metrics page for 5 minutes | warning |
 | `FclonesRunFailed` | the last completed run failed, including an action that processed none of the duplicates it found | warning |
-| `FclonesScanStalled` | in `alerts/promql.yaml`, 30 minutes after `fclones_scheduler_run_deadline_timestamp_seconds` with no successful run, or, while that deadline is 0, 30 hours and 15 minutes after the last finished run. In `alerts/logql.yaml`, 30 hours and 15 minutes after the last finished run | warning |
+| `FclonesScanStalled` | 30 minutes after the run deadline with no successful run, or 30 hours and 15 minutes after the last finished run, as below | warning |
 | `FclonesFormatDrift` | the container did not recognize the summary line of the last fclones action | warning |
 | `FclonesSpaceReclaimed` | runs in the last 30 hours processed duplicate files, with the count in its value | info |
 
-Thresholds and the `severity` labels are starting points. The 30-hour windows are twice `SCAN_INTERVAL` plus twice `SCAN_TIMEOUT` at the defaults, so match them to yours. In `alerts/promql.yaml` the window of `FclonesScanStalled` is written as `108000` seconds and applies only while the run deadline reads 0, so with the built-in schedule that rule needs no change. Change the `container` selector to the label your log collector sets, and keep the scrape job name `fclones` that `FclonesDown` reads.
+Thresholds and the `severity` labels are starting points. The 30-hour windows are twice `SCAN_INTERVAL` plus twice `SCAN_TIMEOUT` at the defaults, so match them to yours. In `alerts/promql.yaml`, `FclonesScanStalled` reads the run deadline and uses its 30-hour window, written as `108000` seconds, only while that deadline is 0. So with the built-in schedule that rule needs no change. In `alerts/logql.yaml` it uses that window alone. Change the `container` selector to the label your log collector sets, and keep the scrape job name `fclones` that `FclonesDown` reads.
 
 ### Notes on each alert
 
@@ -116,19 +120,6 @@ The log rule, and the second metric arm, fire on silence. They cannot tell a stu
 `FclonesFormatDrift` matters because the action still runs and the run still succeeds, so `FclonesRunFailed` does not catch it. Only the files and bytes reclaimed read wrong. A `--dry-run` in `FCLONES_ACTION_ARGS` causes it on purpose, because fclones then prints what it would do. The scan report is covered separately. It is read strictly, and an unreadable report fails the run with `result=decode_error`.
 
 `FclonesSpaceReclaimed` is a success notice at `info`, for every action that changes files. Route `severity="info"` to a channel of its own if you want it, and leave it out of your paging route. The count is in its value and its annotation, so each count does not open a new alert. The space freed is in each record's `reclaimed_bytes`, or `fclones_scheduler_reclaimed_bytes_total`. The changed paths are in the same run's `duplicate file` lines. Find them with `{container="fclones"} |= "duplicate file"` and filter by the run's `scan_id`.
-
-## Dashboard
-
-[`grafana-dashboard.json`](../grafana-dashboard.json) imports as the fclones Scheduler dashboard. It reads the metrics above from a Prometheus data source and needs Grafana 13.2 or newer. Every panel matches on `instance` only, so any scrape job name works. The Needs attention tiles read the shipped rules, which expect the job `fclones`, so rename it there if yours differs. With several containers, the fclones Scheduler variable picks one. It has four rows:
-
-- Needs attention appears only while an alert of `alerts/promql.yaml` that needs action fires, with one tile per rule. The `FclonesSpaceReclaimed` notice has no tile, since the Space reclaimed row already shows what was freed. Each tile reads its rule's `ALERTS` series, which Prometheus and the Mimir ruler store, so the row stays hidden until those rules load.
-- Last run shows how the latest run ended, when it ended, the last success, when the next scheduled scan starts and when the next success is due. It reads `last_run_result`, `last_run_ok`, `last_run_timestamp_seconds`, `last_success_timestamp_seconds`, `next_run_timestamp_seconds` and `run_deadline_timestamp_seconds`. After a restart, the outcome reads only Succeeded or Failed until the next run ends. Next run reads No scheduled run with an outside scheduler or `SCAN_INTERVAL=0`, and a time in the past while a scan runs. The due time reads No deadline with an outside scheduler, `SCAN_INTERVAL=0` or `SCAN_TIMEOUT=0`.
-- Space reclaimed shows the space and files freed in the selected range, from `reclaimed_bytes_total` and `files_processed_total`. Beside them are the most duplicate files one scan found in the range and the most space they took, from `duplicate_files` and `redundant_bytes`, so all four figures cover the selected range. Its charts show both spaces over the range.
-- Runs charts the completed runs by result, from `runs_total`, and the time each phase took, from `phase_duration_seconds`. After a restart, each phase time waits for that phase to run.
-
-The charts that count per interval also read `process_start_time_seconds` to find a container restart. Keep the `process_*` series in your scrape. Without them, a restart draws a negative Space freed bar and drops that interval's runs from Runs by result.
-
-Each release's copy matches the metrics its image serves. Each release attaches it with its checksum at `https://github.com/cplieger/docker-fclones-scheduler/releases/download/<tag>/grafana-dashboard.json`, and each image publish pushes it as the OCI artifact `ghcr.io/cplieger/docker-fclones-scheduler/dashboard:<tag>`. The file sets `metadata.name` to `docker-fclones-scheduler`, which Grafana uses as the dashboard UID, so importing a newer copy updates the old one in place. To import it, open **Dashboards**, **New** and **Import** in Grafana, and upload the file.
 
 ## Knowing the app is alive
 

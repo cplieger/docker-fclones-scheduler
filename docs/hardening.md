@@ -12,7 +12,7 @@ The `scan` command reaches the main process through a socket at `/tmp/fclones-sc
 
 The container sets `--cache` and the report format itself, so `--cache`, `-f` and `--format` are refused in `FCLONES_ARGS` whatever `ALLOW_UNSAFE_ARGS` says. A word that is not a flag or a flag's value is refused too, because fclones would read it as one more folder to scan. Which flags take a value comes from the pinned fclones `--help`, so an option it does not list and `--` are refused as well. `link`, `remove` and `dedupe` would then change files outside `FCLONES_SCAN_PATHS`.
 
-Options reach fclones as a list of arguments with no shell to expand them. The output the container captures from fclones is capped at 1 MB per stream, and the scan report is read as a stream, so memory stays bounded whatever the size of the report. A report that cannot be read fails the run.
+Options reach fclones as a list of arguments with no shell to expand them. The output the container captures from fclones is capped at 1 MB per stream, and the scan report is read as a stream. So memory stays bounded whatever the size of the report. A report that cannot be read fails the run.
 
 ## Hardened compose settings
 
@@ -41,7 +41,7 @@ The `/tmp` tmpfs holds the trigger socket, its lock file `trigger.sock.lock` bes
 | Distroless static, nonroot | [Distroless](https://github.com/GoogleContainerTools/distroless) |
 | fclones | [GitHub](https://github.com/pkolaczk/fclones) |
 
-[Renovate](https://github.com/renovatebot/renovate) keeps these up to date. Base images are pinned by digest, and the fclones download is pinned too, by the tarball's sha256 on `amd64` and by commit on `arm64`, where the image builds fclones from source. Each image carries a signed SBOM and the build provenance Docker records. [Reading the software bill of materials](https://github.com/cplieger/docs/blob/main/docs/images.md#reading-the-software-bill-of-materials) and [Checking with the GitHub CLI](https://github.com/cplieger/docs/blob/main/docs/images.md#checking-with-the-github-cli) show how to check the SBOM.
+[Renovate](https://github.com/renovatebot/renovate) keeps these up to date. Base images are pinned by digest. The fclones download is pinned too, by the tarball's sha256 on `amd64` and by commit on `arm64`, where the image builds fclones from source. Each image carries a signed SBOM and the build provenance Docker records. [Reading the software bill of materials](https://github.com/cplieger/docs/blob/main/docs/images.md#reading-the-software-bill-of-materials) and [Checking with the GitHub CLI](https://github.com/cplieger/docs/blob/main/docs/images.md#checking-with-the-github-cli) show how to check the SBOM.
 
 ## Accepted scanner findings
 

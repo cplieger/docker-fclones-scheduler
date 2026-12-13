@@ -1,6 +1,6 @@
 # Configuration
 
-This page covers the three scheduling modes, the folders to scan, extra fclones options, time limits, a slow first scan, the metrics page and the log settings, which need more than one table row. The [Configuration reference](../README.md#configuration-reference) in the README lists every variable with its default.
+This page covers the settings that need more than one table row. They are the three scheduling modes, the folders to scan, extra fclones options, time limits, a slow first scan, the metrics page and the log settings. The [Configuration reference](../README.md#configuration-reference) in the README lists every variable with its default.
 
 ## Scheduling
 
@@ -8,7 +8,7 @@ This page covers the three scheduling modes, the folders to scan, extra fclones 
 
 ### Built-in schedule
 
-Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second: a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and the last two also log a warning.
+Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second, so a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and the last two also log a warning.
 
 The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. Without a persistent `/cache` volume, every start runs a scan.
 
@@ -51,7 +51,7 @@ Scans never overlap. A request that arrives during a scan waits for it, so Ofeli
 
 ### One scan, then exit
 
-Set `SCAN_INTERVAL` to `0`, or `0s`. The container runs one scan and its action, then exits, and the exit code is the result. It exits non-zero when the scan failed or timed out, when a stop signal arrived before the scan finished, or when another container holds the scan lock on the same `/cache`. That last case logs `outcome=skipped`. This mode suits a one-off `docker run --rm`, a CI step or a Kubernetes `Job`, where the system that started it decides when to run again.
+Set `SCAN_INTERVAL` to `0`, or `0s`. The container runs one scan and its action, then exits, and the exit code is the result. It exits non-zero when the scan failed or timed out, or when a stop signal arrived before the scan finished. It also exits non-zero when another container holds the scan lock on the same `/cache`. That last case logs `outcome=skipped`. This mode suits a one-off `docker run --rm`, a CI step or a Kubernetes `Job`, where the system that started it decides when to run again.
 
 With the two long-running modes, a stop signal is a clean shutdown and exits 0.
 
@@ -70,7 +70,12 @@ services:
 
 ## Extra fclones options
 
-`FCLONES_ARGS` goes to the scan and `FCLONES_ACTION_ARGS` to the action, the `fclones link`, `remove` or `dedupe` step. Both take flags and their values only. Folders to scan belong in `FCLONES_SCAN_PATHS`, so a word that is not a flag or a flag's value stops the container at start, and the error gives its position in the setting. A word after a flag that takes no value, such as `--hidden`, or after a flag whose value is already joined with `=`, counts as such a word. `--` stops the container too, and so does an option that the fclones `--help` of that step does not list, or a flag that takes a value as the last word, such as `--name` with no pattern after it.
+`FCLONES_ARGS` goes to the scan and `FCLONES_ACTION_ARGS` to the action, the `fclones link`, `remove` or `dedupe` step. Both take flags and their values only. Folders to scan belong in `FCLONES_SCAN_PATHS`. Each of these stops the container at start, and the error gives its position in the setting:
+
+- A word that is not a flag or a flag's value. A word after a flag that takes no value, such as `--hidden`, counts as such a word. So does a word after a flag whose value is already joined with `=`.
+- `--`.
+- An option that the fclones `--help` of that step does not list.
+- A flag that takes a value as the last word, such as `--name` with no pattern after it.
 
 fclones reads one value per flag. `--name`, `--path`, `--exclude`, `--keep-name` and `--keep-path` each need a flag for every pattern:
 
@@ -93,7 +98,7 @@ To see what an action would do without changing a file, add `--dry-run` to `FCLO
 
 Without `--priority` in `FCLONES_ACTION_ARGS`, fclones keeps the first file it lists in each group and replaces the others. `--priority bottom` does the same, so the kept file is the one the log names `keeper`. Another value ranks the copies to replace, so `--priority most-recently-modified` keeps the copy changed longest ago and replaces the others. The [fclones README](https://github.com/pkolaczk/fclones#removing-files) has more examples.
 
-Every file that matches `--keep-name` or `--keep-path` is kept, in place of the first file. With another `--priority` or a keep pattern, the `keeper` field of each `duplicate file` log line still names the first file in the group, so it can name a file fclones replaces.
+Every file that matches `--keep-name` or `--keep-path` is kept, in place of the first file. With another `--priority` or a keep pattern, the `keeper` field of each `duplicate file` log line still names the first file in the group. So it can name a file fclones replaces.
 
 fclones skips empty files and checks files of every other size. To leave small files such as subtitles alone, add a minimum size to `FCLONES_ARGS`, such as `--min 1MiB`.
 
