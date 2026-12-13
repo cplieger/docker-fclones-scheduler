@@ -80,14 +80,14 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `action complete` | INFO | `action`, `duration_s`, `files_deduped`, `bytes_reclaimed`, `reclaimed_human`, `reclaimed_estimated` |
 | `action reclaimed nothing; failing the run` | ERROR | `action`, `files_deduped`, `result`, with `outcome=action_no_op` |
 | `action summary not recognized, possible fclones format drift` | WARN | `action`, `result` |
-| `scan failed`, `action failed` | ERROR | `error`, `stderr`, with `outcome=exec_error` |
-| `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, with `outcome=timeout` |
+| `scan failed`, `action failed` | ERROR | `error`, `stderr`, action `stdout`, with `outcome=exec_error` |
+| `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, `stderr`, action `stdout`, with `outcome=timeout` |
 | `fclones report decode failed; failing the run` | ERROR | `error`, with `outcome=decode_error` |
 | `ALLOWED_HOSTS entries dropped` | WARN | `setting`, `positions`, counted from 1, of the entries no `Host` can match, and `want`, the form an entry takes |
 | `httpserver: host not allowed` | WARN | `host`, `reason`, `remote`, for a request whose `Host` `ALLOWED_HOSTS` does not list |
 | `http` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
-On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report. Messages from fclones reach the log with control characters and other unsafe characters shown as `\xNN`. A file name inside an fclones message cannot fake or hide a log line.
+On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report. Control and other unsafe characters show as `\xNN` in fclones' own lines and as spaces in `result`, `stderr` and `stdout`. A file name inside an fclones message cannot fake or hide a log line.
 
 With an outside scheduler, the `wrapper scan` command writes only its own short lines, `triggered scan accepted`, `triggered scan started` and `triggered scan complete` or `triggered scan failed`, to the log of whatever ran it. The scan's full output and its `run finished` record still go to the container log.
 

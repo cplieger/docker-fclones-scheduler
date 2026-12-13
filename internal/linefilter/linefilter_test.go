@@ -510,25 +510,3 @@ func TestWriterFloodThresholdTracksMaxLineBytes(t *testing.T) {
 		t.Errorf("Floods() = %d after crossing MaxLineBytes, want 1", got)
 	}
 }
-
-// TestEscapeUnsafeMatchesPassthroughPolicy pins the exported escaper
-// (streamAttrs) to the same policy the stderr passthrough applies, so a
-// drift between the two sinks can't reopen CWE-117 on whichever lagged.
-func TestEscapeUnsafeMatchesPassthroughPolicy(t *testing.T) {
-	t.Parallel()
-	cases := []struct{ name, in, want string }{
-		{"ESC escaped", "a\x1b[31mred", `a\x1b[31mred`},
-		{"RLO bidi override escaped", "evil\u202egnp.txt", `evil\xe2\x80\xaegnp.txt`},
-		{"U+2028 escaped", "x\u2028y", `x\xe2\x80\xa8y`},
-		{"multi-line tail keeps framing", "line1\nline2\tcol", "line1\nline2\tcol"},
-		{"legit unicode verbatim", "caf\u00e9 \u65e5\u672c 50\u2030", "caf\u00e9 \u65e5\u672c 50\u2030"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := linefilter.EscapeUnsafe(tc.in); got != tc.want {
-				t.Errorf("EscapeUnsafe(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
-	}
-}

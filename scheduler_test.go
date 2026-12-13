@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -942,6 +943,118 @@ func TestRunFclonesActionZeroDedupedFailsTheRun(t *testing.T) {
 			}
 			if !test.wantErr && strings.Contains(out, "action reclaimed nothing") {
 				t.Errorf("runFclonesAction(%q) log = %q, want no no-op verdict", test.summary, out)
+			}
+		})
+	}
+}
+
+// jsonRecords decodes every JSON log record in out, failing on a line that is
+// not one.
+func jsonRecords(t *testing.T, out string) []map[string]any {
+	t.Helper()
+	var recs []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("decode log record %q: %v", line, err)
+		}
+		recs = append(recs, rec)
+	}
+	return recs
+}
+
+// TestClassifyAndLogOutcomeSanitizesCapturedOutput pins the captured stderr and
+// stdout tails a failed phase logs: each control, C1, bidi or line-separator
+// rune an attacker-named path carries is a space in the record, and a newline
+// stays for the handler to escape.
+func TestClassifyAndLogOutcomeSanitizesCapturedOutput(t *testing.T) {
+	t.Parallel()
+	const (
+		raw  = "cannot read file /data/a\x1b[2J\u009b\u202egnp.txt\u2028x\n"
+		want = "cannot read file /data/a [2J  gnp.txt x\n"
+	)
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	stderr := &capbuf.Buffer{Max: 1024}
+	stdout := &capbuf.Buffer{Max: 1024}
+	_, _ = stderr.Write([]byte(raw))
+	_, _ = stdout.Write([]byte(raw))
+
+	_, _, _ = classifyAndLogOutcome(t.Context(), t.Context(), log,
+		"action", errors.New("exit status 1"), time.Minute, time.Second,
+		stderr, stdout)
+
+	recs := jsonRecords(t, buf.String())
+	if len(recs) != 1 {
+		t.Fatalf("classifyAndLogOutcome logged %d records, want 1: %q", len(recs), buf.String())
+	}
+	for _, key := range []string{"stderr", "stdout"} {
+		if got := recs[0][key]; got != want {
+			t.Errorf("logged %s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+// TestRunFclonesActionSanitizesTheSummaryLine pins the action summary line on
+// every record and error that carries it: the log keeps a carriage return for
+// the handler to escape, while the error text, a single line, turns it into a
+// space with the other unsafe runes.
+func TestRunFclonesActionSanitizesTheSummaryLine(t *testing.T) {
+	tests := []struct {
+		name       string
+		summary    string
+		wantResult string
+		wantErr    string
+		records    int
+	}{
+		{
+			name:       "a zero summary fails the run",
+			summary:    "fclones:  info: Processed 0 files and reclaimed 0 B space\r\x1b[2J\u202e",
+			wantResult: "Processed 0 files and reclaimed 0 B space\r [2J ",
+			wantErr:    "link action reclaimed nothing over the duplicates the scan found: Processed 0 files and reclaimed 0 B space  [2J ",
+			records:    1,
+		},
+		{
+			name:       "an unrecognized last line warns and completes",
+			summary:    "fclones:  warn: cannot read file /data/a\x1b[2J\u009b\u202egnp.txt\u2028x",
+			wantResult: "fclones:  warn: cannot read file /data/a [2J  gnp.txt x",
+			records:    2,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			report := filepath.Join(t.TempDir(), "report.txt")
+			if err := os.WriteFile(report, []byte("{}\n"), 0o600); err != nil {
+				t.Fatalf("Setup: write report: %v", err)
+			}
+			var buf bytes.Buffer
+			log := slog.New(slog.NewJSONHandler(&buf, nil))
+			cfg := &config{Action: actionLink, PhaseTimeout: time.Minute}
+
+			_, err := runFclonesAction(t.Context(), cfg, report, log, summaryRunner(test.summary))
+
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if gotErr != test.wantErr {
+				t.Errorf("runFclonesAction error = %q, want %q", gotErr, test.wantErr)
+			}
+			results := 0
+			for _, rec := range jsonRecords(t, buf.String()) {
+				got, ok := rec["result"]
+				if !ok {
+					continue
+				}
+				results++
+				if got != test.wantResult {
+					t.Errorf("record %q logged result = %q, want %q", rec["msg"], got, test.wantResult)
+				}
+			}
+			if results != test.records {
+				t.Errorf("runFclonesAction logged %d records with a result attr, want %d: %q", results, test.records, buf.String())
 			}
 		})
 	}
