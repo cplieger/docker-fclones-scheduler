@@ -35,6 +35,8 @@ func runClient(socketPath string) int {
 		case trigger.EventStarted:
 			slog.Info("triggered scan started",
 				"logs", "full scan output is on the container log stream")
+		case trigger.EventDone:
+			// The final event is Submit's return value; finishResult logs it.
 		}
 	})
 	switch {
