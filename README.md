@@ -95,11 +95,11 @@ The image opens no port unless you set `METRICS_LISTEN_ADDR`, which serves only 
 
 ## Troubleshooting
 
-The container is unhealthy when the last scan failed, when its action failed or changed none of the duplicates the scan found, or when fclones' report was unreadable. It is also unhealthy when it could not write to `/cache` at start. It turns healthy again after the next good scan, with no restart.
+The container is unhealthy when the last scan failed, when its action failed or changed none of the duplicates the scan found, or when fclones' report was unreadable. It turns healthy again after the next good scan, with no restart.
 
-With the built-in schedule, it also turns unhealthy after 30 hours without a good scan at the default settings. An unhealthy container notifies nobody. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what does.
+With the built-in schedule, the container also turns unhealthy after 30 hours without a good scan at the default settings. An unhealthy container notifies nobody. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what does.
 
-- The container restarts in a loop with `cache directory verification failed`. The cache folder does not belong to the container's user, so repeat step 1 of the quick start, or its filesystem is full or over quota, so free some space.
+- The container restarts in a loop with `cache directory verification failed`. If the cache folder does not belong to the container's user, repeat step 1 of the quick start. If its filesystem is full or over quota, free some space.
 - A run fails with `action reclaimed nothing`. The container's user cannot write to the scanned folder, or, for `dedupe`, the filesystem has no reflink support.
 - A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name or address to `ALLOWED_HOSTS`.
 - The container shows unhealthy during a long first scan. Raise `start_period`, as [Configuration](docs/configuration.md#a-slow-first-scan) shows.

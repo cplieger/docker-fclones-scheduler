@@ -9,7 +9,6 @@ The container is unhealthy when:
 - the last scan failed.
 - its action failed or changed none of the duplicates the scan found.
 - fclones' report was unreadable.
-- it could not write to `/cache` at start.
 
 It turns healthy again after the next good scan, with no restart.
 

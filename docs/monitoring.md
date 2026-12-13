@@ -36,8 +36,8 @@ Every series starts with `fclones_scheduler_`. After a restart, the last run's t
 | `files_processed_total` | counter | | Duplicate files the actions linked, removed or deduplicated |
 | `reclaimed_bytes_total` | counter | | Bytes the actions freed, from fclones' rounded summary, an upper bound for `dedupe` |
 | `info` | gauge | `mode`, `action` | Always 1, with labels that name the scheduling mode and `FCLONES_ACTION` |
-| `run_deadline_timestamp_seconds` | gauge | | Unix time by which the next successful run is due, as below the table |
-| `next_run_timestamp_seconds` | gauge | | Unix time the built-in schedule next starts a scan, as below the table |
+| `run_deadline_timestamp_seconds` | gauge | | Unix time by which the next successful run is due, described below the table |
+| `next_run_timestamp_seconds` | gauge | | Unix time the built-in schedule next starts a scan, described below the table |
 | `build_info` | gauge | `version` | Always 1. `version` is the release the image was built from |
 
 The run deadline is the last success, or the start when the record on `/cache` shows no success, plus twice `SCAN_INTERVAL` and twice `SCAN_TIMEOUT`. A failed run leaves it where it was. It reads 0 with an outside scheduler, with `SCAN_INTERVAL=0` and with `SCAN_TIMEOUT=0`.
@@ -99,11 +99,11 @@ Load `alerts/promql.yaml` into Prometheus or the Mimir ruler, or `alerts/logql.y
 | --- | --- | --- |
 | `FclonesDown` | Prometheus has not scraped the metrics page for 5 minutes | warning |
 | `FclonesRunFailed` | the last completed run failed, including an action that processed none of the duplicates it found | warning |
-| `FclonesScanStalled` | 30 minutes after the run deadline with no successful run, or 30 hours and 15 minutes after the last finished run, as below | warning |
+| `FclonesScanStalled` | 30 minutes past the run deadline with no successful run, or, with no deadline, 30 hours and 15 minutes after the last run, as below | warning |
 | `FclonesFormatDrift` | the container did not recognize the summary line of the last fclones action | warning |
 | `FclonesSpaceReclaimed` | runs in the last 30 hours processed duplicate files, with the count in its value | info |
 
-Thresholds and the `severity` labels are starting points. The 30-hour windows are twice `SCAN_INTERVAL` plus twice `SCAN_TIMEOUT` at the defaults, so match them to yours. In `alerts/promql.yaml`, `FclonesScanStalled` reads the run deadline and uses its 30-hour window, written as `108000` seconds, only while that deadline is 0. So with the built-in schedule that rule needs no change. In `alerts/logql.yaml` it uses that window alone. Change the `container` selector to the label your log collector sets, and keep the scrape job name `fclones` that `FclonesDown` reads.
+Thresholds and the `severity` labels are starting points. The 30-hour windows are twice `SCAN_INTERVAL` plus twice `SCAN_TIMEOUT` at the defaults, so match them to yours. In `alerts/promql.yaml`, the 30-hour window of `FclonesScanStalled`, written as `108000` seconds, applies only while the run deadline is 0. So with the built-in schedule that rule needs no change. `alerts/logql.yaml` has no deadline and uses that window alone. Change the `container` selector to the label your log collector sets, and keep the scrape job name `fclones` that `FclonesDown` reads.
 
 ### Notes on each alert
 
