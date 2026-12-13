@@ -78,7 +78,7 @@ Settings are environment variables, read once at start, so recreate the containe
 | `SCAN_TIMEOUT` | Longest time the scan and the action may each run before the run is stopped and fails. `0` means no limit | `12h` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. Any other value means `info` | `info` |
 | `METRICS_LISTEN_ADDR` | Address for a Prometheus metrics page and a health check, for example `:9469`. Empty opens no port | _(unset)_ |
-| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs that port serves, such as `fclones,192.0.2.10`. Unset serves every `Host`. A request from the container itself is always served | _(unset)_ |
+| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs that port serves, such as the compose service name `fclones` your scraper uses. Unset, only the container's own requests pass | _(unset)_ |
 
 | Mount | Description |
 | --- | --- |
@@ -102,6 +102,8 @@ With the built-in schedule, the container also turns unhealthy after 30 hours wi
 - The container restarts in a loop with `cache directory verification failed`. The cache folder does not belong to the container's user, so repeat step 1 of the quick start, or its filesystem is full or over quota, so free some space.
 - A run fails with `action reclaimed nothing`. With the shipped alert rules loaded, `FclonesRunFailed` fires too. The container's user cannot write to the scanned folder, or, for `dedupe`, the filesystem has no reflink support.
 - The container exits with `positional argument not allowed`. Give each pattern its own flag, as in `--name '*.mp4' --name '*.mkv'`.
+- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name or address to `ALLOWED_HOSTS`.
+- The log shows `ALLOWED_HOSTS entries dropped`. The entries at `positions`, counted from 1, are not host names or IP addresses, such as one with a scheme, path, CIDR prefix or wildcard. The other entries still apply. Write each as a bare name or address, such as `fclones` for `http://fclones:9469`.
 - The container shows unhealthy during a long first scan. Raise `start_period`, as [Configuration](docs/configuration.md#a-slow-first-scan) shows.
 
 ## Monitoring
