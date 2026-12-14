@@ -32,6 +32,7 @@ services:
     image: ghcr.io/cplieger/docker-fclones-scheduler:latest
     container_name: fclones
     restart: unless-stopped
+    stop_grace_period: 30s
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       SCAN_INTERVAL: "off"  # Ofelia starts each scan

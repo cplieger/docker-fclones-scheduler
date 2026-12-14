@@ -3,96 +3,36 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
-	"time"
+
+	"github.com/cplieger/go/scheduler/v3"
 )
 
 func TestClassifyExecOutcome(t *testing.T) {
 	t.Parallel()
 
-	cancelledCtx := func() context.Context {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		return ctx
-	}
-
-	deadlineCtx := func() context.Context {
-		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-		defer cancel()
-		return ctx
-	}
-
+	exitErr := errors.New("signal: terminated")
 	tests := []struct {
-		ctx      context.Context
-		phaseCtx context.Context
-		runErr   error
-		name     string
-		want     phaseOutcome
+		runErr error
+		name   string
+		want   phaseOutcome
 	}{
-		{
-			name:     "nil error returns success",
-			ctx:      t.Context(),
-			phaseCtx: t.Context(),
-			runErr:   nil,
-			want:     outcomeSuccess,
-		},
-		{
-			name:     "phase deadline exceeded with live parent returns timeout",
-			ctx:      t.Context(),
-			phaseCtx: deadlineCtx(),
-			runErr:   errors.New("signal: killed"),
-			want:     outcomeTimeout,
-		},
-		{
-			name:     "parent cancelled returns shutdown",
-			ctx:      cancelledCtx(),
-			phaseCtx: cancelledCtx(),
-			runErr:   errors.New("signal: killed"),
-			want:     outcomeShutdown,
-		},
-		{
-			name:     "parent cancelled with live phase returns shutdown",
-			ctx:      cancelledCtx(),
-			phaseCtx: t.Context(),
-			runErr:   errors.New("exit status 1"),
-			want:     outcomeShutdown,
-		},
-		{
-			name:     "generic exec error returns exec_error",
-			ctx:      t.Context(),
-			phaseCtx: t.Context(),
-			runErr:   errors.New("exit status 1"),
-			want:     outcomeExecError,
-		},
-		{
-			name:     "nil error with cancelled parent still returns success",
-			ctx:      cancelledCtx(),
-			phaseCtx: t.Context(),
-			runErr:   nil,
-			want:     outcomeSuccess,
-		},
-		{
-			name:     "nil error with expired phase still returns success",
-			ctx:      t.Context(),
-			phaseCtx: deadlineCtx(),
-			runErr:   nil,
-			want:     outcomeSuccess,
-		},
-		{
-			name:     "both contexts cancelled parent wins as shutdown",
-			ctx:      cancelledCtx(),
-			phaseCtx: deadlineCtx(),
-			runErr:   errors.New("context canceled"),
-			want:     outcomeShutdown,
-		},
+		{name: "nil error returns success", runErr: nil, want: outcomeSuccess},
+		{name: "deadline joined to the exit returns timeout", runErr: fmt.Errorf("%w: %w", context.DeadlineExceeded, exitErr), want: outcomeTimeout},
+		{name: "deadline alone returns timeout", runErr: context.DeadlineExceeded, want: outcomeTimeout},
+		{name: "cancel joined to the exit returns shutdown", runErr: fmt.Errorf("%w: %w", context.Canceled, exitErr), want: outcomeShutdown},
+		{name: "generic exec error returns exec_error", runErr: errors.New("exit status 1"), want: outcomeExecError},
+		{name: "survived group after a clean exit returns exec_error", runErr: scheduler.ErrGroupSurvived, want: outcomeExecError},
+		{name: "survived group outranks a timeout", runErr: fmt.Errorf("%w: %w", scheduler.ErrGroupSurvived, context.DeadlineExceeded), want: outcomeExecError},
+		{name: "survived group outranks a shutdown", runErr: fmt.Errorf("%w: %w", scheduler.ErrGroupSurvived, context.Canceled), want: outcomeExecError},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := classifyExecOutcome(tt.ctx, tt.phaseCtx, tt.runErr)
-			if got != tt.want {
-				t.Errorf("classifyExecOutcome() = %v, want %v", got, tt.want)
+			if got := classifyExecOutcome(tt.runErr); got != tt.want {
+				t.Errorf("classifyExecOutcome(%v) = %v, want %v", tt.runErr, got, tt.want)
 			}
 		})
 	}

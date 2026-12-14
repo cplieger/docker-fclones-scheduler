@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/scheduler/v3/trigger"
 )
 
@@ -132,8 +132,8 @@ func gatedFclones(t *testing.T) (release func()) {
 	t.Helper()
 	gate := filepath.Join(t.TempDir(), "gate")
 	prev := defaultCommandRunner
-	defaultCommandRunner = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, "sh", "-c", `while [ ! -e "$1" ]; do sleep 0.01; done; exit 1`, "gatedFclones", gate)
+	defaultCommandRunner = func(ctx context.Context, _ string, _ ...string) *scheduler.Command {
+		return scheduler.NewCommandRunner(scheduler.DefaultGrace)(ctx, "sh", "-c", `while [ ! -e "$1" ]; do sleep 0.01; done; exit 1`, "gatedFclones", gate)
 	}
 	t.Cleanup(func() { defaultCommandRunner = prev })
 	var once sync.Once

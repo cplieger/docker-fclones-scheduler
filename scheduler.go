@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -91,8 +92,13 @@ func newScanID() string {
 // markerAction decides runFclonesJob's deferred health-marker update. When
 // the parent context was cancelled (ctxErr != nil) the run was interrupted
 // rather than completed, so set is false and the marker is left untouched.
-// Otherwise set is true and healthy reports whether the run succeeded.
+// A process group that survived its SIGKILL is a fault even during a stop,
+// so it records a failed run. Otherwise set is true and healthy reports
+// whether the run succeeded.
 func markerAction(ctxErr, runErr error) (set, healthy bool) {
+	if errors.Is(runErr, scheduler.ErrGroupSurvived) {
+		return true, false
+	}
 	if ctxErr != nil {
 		return false, false
 	}
@@ -127,7 +133,7 @@ func streamAttrs(stderr, stdout *capbuf.Buffer) []any {
 // action phase passes its stdout buffer (the scan passes nil) and any
 // phase-specific attrs via extra.
 func classifyAndLogOutcome(
-	parent, phaseCtx context.Context,
+	parent context.Context,
 	log *slog.Logger,
 	phase string,
 	runErr error,
@@ -135,7 +141,7 @@ func classifyAndLogOutcome(
 	stderr, stdout *capbuf.Buffer,
 	extra ...any,
 ) (outcome phaseOutcome, done bool, err error) {
-	switch outcome = classifyExecOutcome(parent, phaseCtx, runErr); outcome {
+	switch outcome = classifyExecOutcome(runErr); outcome {
 	case outcomeSuccess:
 		return outcome, false, nil
 	case outcomeShutdown:
@@ -248,7 +254,7 @@ func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd sche
 		log.Warn("failed to close report temp file", "error", cerr)
 	}
 
-	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, scanCtx, log, phaseScan, runErr,
+	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, log, phaseScan, runErr,
 		cfg.PhaseTimeout, duration, errBuf, nil); done {
 		return rep.ended(runResult(outcome.String()), phaseErr)
 	}
@@ -504,7 +510,7 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, log *
 		log.Warn("fclones emitted a no-newline output flood; partial line force-flushed at cap",
 			"flood_count", n, "cap_bytes", linefilter.MaxLineBytes)
 	}
-	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, actionCtx, log, phaseAction, runErr,
+	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, log, phaseAction, runErr,
 		cfg.PhaseTimeout, duration, actionStderr, actionStdout, "action", cfg.Action); done {
 		act.result = runResult(outcome.String())
 		return act, phaseErr

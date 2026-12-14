@@ -52,7 +52,7 @@ The container log is logfmt with UTC times. Every line of one run carries the sa
 
 ### The run finished record
 
-Each completed run, scheduled or triggered, logs one `run finished` line at INFO. It is the only line the log alert rules read, so they need `LOG_LEVEL` at `info` or `debug`. A run skipped because another container held the scan lock, and a run a stop signal interrupted, write no record.
+Each completed run, scheduled or triggered, logs one `run finished` line at INFO. It is the only line the log alert rules read, so they need `LOG_LEVEL` at `info` or `debug`. A run skipped because another container held the scan lock, and a run a stop signal interrupted, write no record. A stopped run whose fclones process group survived the SIGKILL is a failed run and writes one with `result=exec_error`.
 
 | Field | Present | Meaning |
 | --- | --- | --- |

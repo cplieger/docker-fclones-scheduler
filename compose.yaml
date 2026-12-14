@@ -4,6 +4,7 @@ services:
     image: ghcr.io/cplieger/docker-fclones-scheduler:latest
     container_name: fclones
     restart: unless-stopped
+    stop_grace_period: 30s  # a stop can wait up to 10 seconds for fclones to end
     # Run "sudo mkdir -p /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones"
     # before the first start, or the container exits. If .env sets PUID and PGID, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"

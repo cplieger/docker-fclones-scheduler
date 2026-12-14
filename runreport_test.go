@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -34,12 +33,12 @@ const (
 // fakeFclones runs scan for the `group` phase and action for every other
 // fclones subcommand.
 func fakeFclones(scan, action string) scheduler.CommandRunner {
-	return func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+	return func(ctx context.Context, _ string, args ...string) *scheduler.Command {
 		script := action
 		if len(args) > 0 && args[0] == string(actionGroup) {
 			script = scan
 		}
-		return exec.CommandContext(ctx, "sh", "-c", script)
+		return scheduler.NewCommandRunner(scheduler.DefaultGrace)(ctx, "sh", "-c", script)
 	}
 }
 

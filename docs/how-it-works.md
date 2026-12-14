@@ -24,7 +24,7 @@ To replace a copy with a link, fclones first renames the copy to a temporary nam
 
 When the run ends, the container hands its verdict to its health state, the metrics and the `run finished` record in one step, so the three always agree. [Monitoring and alerts](monitoring.md#the-run-finished-record) lists the record's fields.
 
-Each phase runs under `SCAN_TIMEOUT`, `12h` by default. A stop signal ends the running phase, and the run then counts as interrupted, not failed.
+Each phase runs under `SCAN_TIMEOUT`, `12h` by default. A stop signal ends the running phase, and the run then counts as interrupted, not failed. When a phase ends, on its own, at its timeout or at a stop signal, the container sends SIGTERM to the process group fclones leads, then SIGKILL 5 seconds later to whatever is still in that group. A process that leaves the group, such as one a `--transform` command starts with `setsid`, gets neither signal. A group that survives the SIGKILL is logged as `scan failed` or `action failed` with `outcome=exec_error`, and the run counts as failed even when a stop signal ended the phase. A stop can therefore take two of those 5-second waits, so give the container at least 10 seconds to stop. The example compose sets `stop_grace_period: 30s`.
 
 ## The schedule
 
@@ -46,7 +46,7 @@ The main process keeps its health verdict in memory. It writes a copy to the hea
 - The report cannot be read.
 - The check at start fails, for example because `/cache` is full or read-only.
 
-It turns healthy again on the next successful scan, with no restart. A scan interrupted by a stop signal, and a scan skipped because another container held the lock, leave the health state as the last real run set it. During shutdown the container reports unhealthy.
+It turns healthy again on the next successful scan, with no restart. A scan interrupted by a stop signal, unless its process group survived the SIGKILL, and a scan skipped because another container held the lock, leave the health state as the last real run set it. During shutdown the container reports unhealthy.
 
 The state at start follows the last completed run, scheduled or triggered, which the container records in `/cache/.docker-fclones-scheduler-last-completed`. A container whose last completed run succeeded starts healthy, and one whose last completed run failed starts unhealthy. So a good triggered run after a failed scheduled scan starts healthy, and a failed triggered run after a good scheduled scan starts unhealthy.
 
