@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -394,6 +395,12 @@ func TestDaemonRecordOutcome(t *testing.T) {
 			name: "cancelled run touches neither",
 			trig: triggerStartup, ran: true, ctxErr: context.Canceled, runErr: context.Canceled,
 			preHealthy: true, wantHealthy: true,
+		},
+		{
+			name: "cancelled run with a surviving group records a failure",
+			trig: triggerStartup, ran: true, ctxErr: context.Canceled,
+			runErr:     fmt.Errorf("scan exec failed: %w", fmt.Errorf("%w: %w", scheduler.ErrGroupSurvived, context.Canceled)),
+			preHealthy: true, wantStamp: true,
 		},
 	}
 	for _, tt := range tests {

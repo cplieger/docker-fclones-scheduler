@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -91,8 +92,13 @@ func newScanID() string {
 // markerAction decides runFclonesJob's deferred health-marker update. When
 // the parent context was cancelled (ctxErr != nil) the run was interrupted
 // rather than completed, so set is false and the marker is left untouched.
-// Otherwise set is true and healthy reports whether the run succeeded.
+// A process group that survived its SIGKILL is a fault even during a stop,
+// so it records a failed run. Otherwise set is true and healthy reports
+// whether the run succeeded.
 func markerAction(ctxErr, runErr error) (set, healthy bool) {
+	if errors.Is(runErr, scheduler.ErrGroupSurvived) {
+		return true, false
+	}
 	if ctxErr != nil {
 		return false, false
 	}

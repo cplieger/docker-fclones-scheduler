@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -322,6 +323,7 @@ func TestMarkerAction(t *testing.T) {
 		{nil, context.DeadlineExceeded, "failed run sets unhealthy", true, false},
 		{context.Canceled, nil, "interrupted clean run leaves marker untouched", false, false},
 		{context.Canceled, context.DeadlineExceeded, "interrupted failed run leaves marker untouched", false, false},
+		{context.Canceled, fmt.Errorf("scan exec failed: %w", fmt.Errorf("%w: %w", scheduler.ErrGroupSurvived, context.Canceled)), "interrupted run with a surviving group sets unhealthy", true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
