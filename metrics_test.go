@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -498,7 +499,10 @@ func TestServeOps_bindRefusalNamesTheSetting(t *testing.T) {
 // names ALLOWED_HOSTS as the fix, and a request from the container itself
 // passes whatever the list holds.
 func TestAllowedHosts(t *testing.T) {
-	const canary = "canary-5b2c-secret"
+	const (
+		canary          = "canary-5b2c-secret"
+		wantRemediation = "Add this request's host name to ALLOWED_HOSTS, or use a host name it lists."
+	)
 	tests := []struct {
 		name, raw       string
 		wantPositions   string
@@ -541,11 +545,19 @@ func TestAllowedHosts(t *testing.T) {
 			}
 			for _, host := range tt.refused {
 				status, body := getWithHost(t, addr, host)
-				if status != http.StatusForbidden || !strings.Contains(body, "host_not_allowed") {
-					t.Errorf("Host %q = %d %q, want 403 host_not_allowed", host, status, body)
+				var got struct {
+					Code        string `json:"code"`
+					Message     string `json:"message"`
+					Remediation string `json:"remediation"`
 				}
-				if !strings.Contains(body, "Add this request's host name to ALLOWED_HOSTS") {
-					t.Errorf("Host %q body %q, want the remediation naming ALLOWED_HOSTS", host, body)
+				if err := json.Unmarshal([]byte(body), &got); err != nil {
+					t.Fatalf("Host %q body %q: decode error = %v", host, body, err)
+				}
+				if status != http.StatusForbidden || got.Code != "host_not_allowed" {
+					t.Errorf("Host %q = %d code %q, want 403 host_not_allowed", host, status, got.Code)
+				}
+				if got.Remediation != wantRemediation {
+					t.Errorf("Host %q remediation = %q, want %q", host, got.Remediation, wantRemediation)
 				}
 			}
 		})
