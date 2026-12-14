@@ -494,8 +494,9 @@ func TestServeOps_bindRefusalNamesTheSetting(t *testing.T) {
 
 // TestAllowedHosts pins ALLOWED_HOSTS from loadConfig to the ops listener: a
 // malformed entry is dropped with one warning naming the setting and its
-// one-based position, never its text, the other entries still apply, and a
-// request from the container itself passes whatever the list holds.
+// one-based position, never its text, the other entries still apply, a refusal
+// names ALLOWED_HOSTS as the fix, and a request from the container itself
+// passes whatever the list holds.
 func TestAllowedHosts(t *testing.T) {
 	const canary = "canary-5b2c-secret"
 	tests := []struct {
@@ -539,8 +540,12 @@ func TestAllowedHosts(t *testing.T) {
 				}
 			}
 			for _, host := range tt.refused {
-				if status, body := getWithHost(t, addr, host); status != http.StatusForbidden || !strings.Contains(body, "host_not_allowed") {
+				status, body := getWithHost(t, addr, host)
+				if status != http.StatusForbidden || !strings.Contains(body, "host_not_allowed") {
 					t.Errorf("Host %q = %d %q, want 403 host_not_allowed", host, status, body)
+				}
+				if !strings.Contains(body, "Add this request's host name to ALLOWED_HOSTS") {
+					t.Errorf("Host %q body %q, want the remediation naming ALLOWED_HOSTS", host, body)
 				}
 			}
 		})
