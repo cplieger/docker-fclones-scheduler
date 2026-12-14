@@ -227,10 +227,10 @@ func loadConfig() (config, error) {
 // entry no Host can match is dropped and logged by its one-based position,
 // never its text, which can hold a credential; the other entries still apply.
 func allowedHosts(raw string) *httpserver.HostPolicy {
-	policy, invalid := httpserver.ParseHostList(strings.Split(raw, ","))
-	if len(invalid) > 0 {
-		positions := make([]int, len(invalid))
-		for i, index := range invalid {
+	policy, refused := httpserver.ParseHostSetting("ALLOWED_HOSTS", httpserver.SplitHostSetting(raw))
+	if len(refused.Setting) > 0 {
+		positions := make([]int, len(refused.Setting))
+		for i, index := range refused.Setting {
 			positions[i] = index + 1
 		}
 		slog.Warn("ALLOWED_HOSTS entries dropped", "setting", "ALLOWED_HOSTS", "positions", positions,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -494,10 +495,14 @@ func TestServeOps_bindRefusalNamesTheSetting(t *testing.T) {
 
 // TestAllowedHosts pins ALLOWED_HOSTS from loadConfig to the ops listener: a
 // malformed entry is dropped with one warning naming the setting and its
-// one-based position, never its text, the other entries still apply, and a
-// request from the container itself passes whatever the list holds.
+// one-based position, never its text, the other entries still apply, a refusal
+// names ALLOWED_HOSTS as the fix, and a request from the container itself
+// passes whatever the list holds.
 func TestAllowedHosts(t *testing.T) {
-	const canary = "canary-5b2c-secret"
+	const (
+		canary          = "canary-5b2c-secret"
+		wantRemediation = "Add this request's host name to ALLOWED_HOSTS, or use a host name it lists."
+	)
 	tests := []struct {
 		name, raw       string
 		wantPositions   string
@@ -539,8 +544,20 @@ func TestAllowedHosts(t *testing.T) {
 				}
 			}
 			for _, host := range tt.refused {
-				if status, body := getWithHost(t, addr, host); status != http.StatusForbidden || !strings.Contains(body, "host_not_allowed") {
-					t.Errorf("Host %q = %d %q, want 403 host_not_allowed", host, status, body)
+				status, body := getWithHost(t, addr, host)
+				var got struct {
+					Code        string `json:"code"`
+					Message     string `json:"message"`
+					Remediation string `json:"remediation"`
+				}
+				if err := json.Unmarshal([]byte(body), &got); err != nil {
+					t.Fatalf("Host %q body %q: decode error = %v", host, body, err)
+				}
+				if status != http.StatusForbidden || got.Code != "host_not_allowed" {
+					t.Errorf("Host %q = %d code %q, want 403 host_not_allowed", host, status, got.Code)
+				}
+				if got.Remediation != wantRemediation {
+					t.Errorf("Host %q remediation = %q, want %q", host, got.Remediation, wantRemediation)
 				}
 			}
 		})
