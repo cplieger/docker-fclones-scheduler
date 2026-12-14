@@ -188,15 +188,6 @@ func sanitizeControlBytes(line []byte) []byte {
 	return escapeControlBytes(line)
 }
 
-// EscapeUnsafe applies sanitizeControlBytes' exact policy to an arbitrary
-// string, for sinks outside the line-filtered stderr passthrough — the slog
-// attributes carrying a failed subprocess's captured stderr/stdout tails,
-// which hold the same attacker-influenceable filenames but where a JSON log
-// handler alone would forward bidi controls and U+2028/U+2029 verbatim.
-func EscapeUnsafe(s string) string {
-	return string(sanitizeControlBytes([]byte(s)))
-}
-
 // emit applies the noise filter to a single line and writes it through
 // unless filtered, sanitizing control bytes first so attacker-named scanned
 // paths cannot inject terminal escapes or forge log content.

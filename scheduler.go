@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/docker-fclones-scheduler/internal/linefilter"
 	"github.com/cplieger/docker-fclones-scheduler/internal/parsing"
 	"github.com/cplieger/go/scheduler/v3"
+	"github.com/cplieger/go/textsafe"
 )
 
 var defaultCommandRunner = scheduler.NewCommandRunner(scheduler.DefaultGrace)
@@ -103,17 +104,15 @@ func markerAction(ctxErr, runErr error) (set, healthy bool) {
 // stdout was captured (the scan phase streams stdout to the report file and
 // passes nil).
 func streamAttrs(stderr, stdout *capbuf.Buffer) []any {
-	// Escaped here too (not just at the terminal writer): a JSON handler
-	// forwards bidi controls verbatim, so the raw capture would keep the
-	// CWE-117 vector open in whatever stores the log.
+	// The captured tails hold attacker-named scanned paths (CWE-117).
 	attrs := []any{
-		"stderr", linefilter.EscapeUnsafe(stderr.String()),
+		"stderr", textsafe.Sanitize(stderr.String()),
 		"stderr_total_bytes", stderr.Total(),
 		"stderr_truncated", stderr.Truncated(),
 	}
 	if stdout != nil {
 		attrs = append(attrs,
-			"stdout", linefilter.EscapeUnsafe(stdout.String()),
+			"stdout", textsafe.Sanitize(stdout.String()),
 			"stdout_total_bytes", stdout.Total(),
 			"stdout_truncated", stdout.Truncated())
 	}
@@ -348,8 +347,8 @@ pairs:
 			}
 			log.Info("duplicate file",
 				"group", i+1,
-				"keeper", g.Keeper,
-				"duplicate", dup,
+				"keeper", textsafe.Sanitize(g.Keeper),
+				"duplicate", textsafe.Sanitize(dup),
 				"size", g.SizePerDup)
 			pairsEmitted++
 		}
@@ -435,7 +434,7 @@ func resolveActionSummary(log *slog.Logger, act action, stderrOut, stdoutOut str
 	}
 	if !summaryRecognized(summary) {
 		log.Warn("action summary not recognized, possible fclones format drift",
-			"action", act, "result", summary.RawLine)
+			"action", act, "result", textsafe.Sanitize(summary.RawLine))
 	}
 	return summary
 }
@@ -535,10 +534,10 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, log *
 			logKeyDurationS, int(duration.Round(time.Second).Seconds()),
 			"files_deduped", summary.Files,
 			"bytes_reclaimed", summary.ReclaimedBytes,
-			"result", linefilter.EscapeUnsafe(summary.RawLine))
+			"result", textsafe.Sanitize(summary.RawLine))
 		act.result = resultActionNoOp
 		return act, fmt.Errorf("%s action reclaimed nothing over the duplicates the scan found: %s",
-			cfg.Action, linefilter.EscapeUnsafe(summary.RawLine))
+			cfg.Action, textsafe.SanitizeSingleLine(summary.RawLine))
 	}
 
 	attrs := []any{
@@ -553,7 +552,7 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, log *
 		attrs = append(attrs, "reclaimed_estimated", true)
 	}
 	if summary.Files == 0 && summary.ReclaimedBytes == 0 && summary.RawLine != "" {
-		attrs = append(attrs, "result", summary.RawLine)
+		attrs = append(attrs, "result", textsafe.Sanitize(summary.RawLine))
 	}
 	log.Info("action complete", attrs...)
 	return act, nil

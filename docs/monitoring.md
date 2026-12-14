@@ -1,6 +1,6 @@
 # Monitoring and alerts
 
-This page covers what docker-fclones-scheduler reports, how to get alerts from it and who tells you when it stops. It writes one `run finished` record per run to its log and can serve a Prometheus metrics page. The same alerts ship twice, in [`alerts/promql.yaml`](../alerts/promql.yaml) for a metric store and in [`alerts/logql.yaml`](../alerts/logql.yaml) for Loki. Load one of the two. A Grafana dashboard of the metrics ships beside them, and [The Grafana dashboard](dashboard.md) describes it.
+This page covers what docker-fclones-scheduler reports, how to get alerts from it and who tells you when it stops. It writes one `run finished` record per run to its log and can serve a Prometheus metrics page. The same alerts ship twice, in [`alerts/promql.yaml`](../alerts/promql.yaml) for a metric store and in [`alerts/logql.yaml`](../alerts/logql.yaml) for Loki. A Grafana dashboard of the metrics ships beside them, and [The Grafana dashboard](dashboard.md) describes it.
 
 ## What you get
 
@@ -48,7 +48,7 @@ The next scheduled scan starts one `SCAN_INTERVAL`, at least one second, after t
 
 ## Logs
 
-The container log is logfmt with UTC times, so a log collector needs no special parser. Every line of one run carries the same `scan_id`. Every failed, timed-out, skipped or interrupted run logs a line with an `outcome` field, so one query such as `outcome=~".+"` finds them all.
+The container log is logfmt with UTC times. Every line of one run carries the same `scan_id`. Every failed, timed-out, skipped or interrupted run logs a line with an `outcome` field, so one query such as `outcome=~".+"` finds them all.
 
 ### The run finished record
 
@@ -80,14 +80,16 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `action complete` | INFO | `action`, `duration_s`, `files_deduped`, `bytes_reclaimed`, `reclaimed_human`, `reclaimed_estimated` |
 | `action reclaimed nothing; failing the run` | ERROR | `action`, `files_deduped`, `result`, with `outcome=action_no_op` |
 | `action summary not recognized, possible fclones format drift` | WARN | `action`, `result` |
-| `scan failed`, `action failed` | ERROR | `error`, `stderr`, with `outcome=exec_error` |
-| `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, with `outcome=timeout` |
+| `scan failed`, `action failed` | ERROR | `error`, `stderr`, action `stdout`, with `outcome=exec_error` |
+| `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, `stderr`, action `stdout`, with `outcome=timeout` |
 | `fclones report decode failed; failing the run` | ERROR | `error`, with `outcome=decode_error` |
 | `ALLOWED_HOSTS entries dropped` | WARN | `setting`, `positions`, counted from 1, of the entries no `Host` can match, and `want`, the form an entry takes |
 | `httpserver: host not allowed` | WARN | `host`, `reason`, `remote`, for a request whose `Host` `ALLOWED_HOSTS` does not list |
 | `http` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
-On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report. Messages from fclones reach the log with control characters and other unsafe characters shown as `\xNN`. A file name inside an fclones message cannot fake or hide a log line.
+On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report.
+
+A file name inside an fclones message cannot fake or hide a log line. On stderr, fclones' own lines show a control character other than newline and tab, a C1, bidi or line-separator character, or invalid UTF-8 as `\xNN`. The `result`, `stderr`, `stdout`, `keeper` and `duplicate` fields show those and tab as spaces, and invalid UTF-8 as U+FFFD. There, newline and carriage return show as `\n` and `\r`.
 
 With an outside scheduler, the `wrapper scan` command writes only its own short lines, `triggered scan accepted`, `triggered scan started` and `triggered scan complete` or `triggered scan failed`, to the log of whatever ran it. The scan's full output and its `run finished` record still go to the container log.
 
@@ -117,7 +119,7 @@ While the deadline reads 0, the condition is that no run has finished for 30 hou
 
 The log rule, and the second metric arm, fire on silence. They cannot tell a stuck schedule from a container that never started or runs under another name, or from logs that stopped reaching Loki, so rule those out first. With `SCAN_TIMEOUT=0`, a phase has no time limit and no window is safe. With `SCAN_INTERVAL=off`, use two phase timeouts plus the cadence of your scheduler. With `SCAN_INTERVAL=0`, drop the rule, because a container that exits after one run is silent on purpose. A restart adds nothing to the gap, because the records on `/cache` keep the schedule in step.
 
-`FclonesFormatDrift` matters because the action still runs and the run still succeeds, so `FclonesRunFailed` does not catch it. Only the files and bytes reclaimed read wrong. A `--dry-run` in `FCLONES_ACTION_ARGS` causes it on purpose, because fclones then prints what it would do. The scan report is covered separately. It is read strictly, and an unreadable report fails the run with `result=decode_error`.
+`FclonesFormatDrift` matters because the action still runs and the run still succeeds, so `FclonesRunFailed` does not catch it. Only the files and bytes reclaimed read wrong. A `--dry-run` in `FCLONES_ACTION_ARGS` causes it on purpose, because fclones then prints what it would do. An unreadable scan report fails the run with `result=decode_error` instead.
 
 `FclonesSpaceReclaimed` is a success notice at `info`, for every action that changes files. Route `severity="info"` to a channel of its own if you want it, and leave it out of your paging route. The count is in its value and its annotation, so each count does not open a new alert. The space freed is in each record's `reclaimed_bytes`, or `fclones_scheduler_reclaimed_bytes_total`. The changed paths are in the same run's `duplicate file` lines. Find them with `{container="fclones"} |= "duplicate file"` and filter by the run's `scan_id`.
 
@@ -143,7 +145,7 @@ The log rule, and the second metric arm, fire on silence. They cannot tell a stu
 | Loki only | `FclonesScanStalled` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** The app opens no port unless `METRICS_LISTEN_ADDR` is set, so nothing outside the container can probe it until then. Watch Docker health, or set `METRICS_LISTEN_ADDR` and probe its `/healthz`. Check `GET http://<host>:<port>/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only, without matching the body. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start.
+**Probing from outside.** Without `METRICS_LISTEN_ADDR` the app opens no port, so watch Docker health, or set it and probe `/healthz`. Check `GET http://<host>:<port>/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only, without matching the body. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start.
 
 In Kubernetes, point the `readinessProbe` at `httpGet` `/readyz` on the port, and set its `httpHeaders` `Host` to a name listed in `ALLOWED_HOSTS`, such as `fclones`. Without that header the kubelet sends the pod IP as `Host` and gets `403` with `host_not_allowed`. A liveness probe that must not follow a scan's result uses a `tcpSocket` probe on the port.
 
