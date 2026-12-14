@@ -278,24 +278,10 @@ func TestNewScanIDFormat(t *testing.T) {
 	}
 }
 
-func TestDefaultCommandRunnerGracefulShutdown(t *testing.T) {
-	t.Parallel()
-	cmd := defaultCommandRunner(t.Context(), "fclones", "group", "/scandir")
-	if cmd.WaitDelay != 5*time.Second {
-		t.Errorf("WaitDelay = %s, want 5s", cmd.WaitDelay)
-	}
-	if cmd.Cancel == nil {
-		t.Error("Cancel = nil, want a SIGTERM cancel func")
-	}
-	if len(cmd.Args) != 3 || cmd.Args[0] != "fclones" || cmd.Args[1] != "group" || cmd.Args[2] != "/scandir" {
-		t.Errorf("Args = %v, want [fclones group /scandir]", cmd.Args)
-	}
-}
-
 func TestDefaultCommandRunnerCancelSendsSIGTERM(t *testing.T) {
 	t.Parallel()
-	// Cancelling the context must SIGTERM the child (not the default
-	// SIGKILL), giving fclones the 5s WaitDelay grace to flush its cache.
+	// Cancelling the context must SIGTERM the child, not SIGKILL it, so
+	// fclones gets DefaultGrace to flush its cache.
 	if _, err := exec.LookPath("sleep"); err != nil {
 		t.Skipf("sleep not available: %v", err)
 	}
@@ -304,8 +290,11 @@ func TestDefaultCommandRunnerCancelSendsSIGTERM(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	cancel() // fires cmd.Cancel, which signals SIGTERM
+	cancel()
 	err := cmd.Wait()
+	if got := classifyExecOutcome(err); got != outcomeShutdown {
+		t.Errorf("classifyExecOutcome(%v) = %v, want %v", err, got, outcomeShutdown)
+	}
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) {
 		t.Fatalf("Wait() error = %v, want an *exec.ExitError from a signalled process", err)
@@ -757,16 +746,9 @@ func TestSweepStaleReportsWarnsOnlyAboutWhatItCouldNotRemove(t *testing.T) {
 func TestClassifyAndLogOutcome(t *testing.T) {
 	t.Parallel()
 
-	// Both helpers stay on context.Background(): they are deliberately
-	// pre-cancelled/pre-expired to drive the shutdown and timeout arms.
 	cancelledCtx := func() context.Context {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		return ctx
-	}
-	deadlineCtx := func() context.Context {
-		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-		defer cancel()
 		return ctx
 	}
 
@@ -775,7 +757,7 @@ func TestClassifyAndLogOutcome(t *testing.T) {
 		var buf bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&buf, nil))
 
-		_, done, err := classifyAndLogOutcome(t.Context(), t.Context(), log,
+		_, done, err := classifyAndLogOutcome(t.Context(), log,
 			"scan", nil, time.Minute, time.Second,
 			&capbuf.Buffer{Max: 1024}, nil)
 
@@ -795,7 +777,7 @@ func TestClassifyAndLogOutcome(t *testing.T) {
 		var buf bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&buf, nil))
 
-		_, done, err := classifyAndLogOutcome(cancelledCtx(), t.Context(), log,
+		_, done, err := classifyAndLogOutcome(cancelledCtx(), log,
 			"scan", context.Canceled, time.Minute, time.Second,
 			&capbuf.Buffer{Max: 1024}, nil)
 
@@ -820,7 +802,7 @@ func TestClassifyAndLogOutcome(t *testing.T) {
 		stderr := &capbuf.Buffer{Max: 1024}
 		_, _ = stderr.Write([]byte("boom"))
 
-		_, done, err := classifyAndLogOutcome(t.Context(), deadlineCtx(), log,
+		_, done, err := classifyAndLogOutcome(t.Context(), log,
 			"scan", context.DeadlineExceeded, 30*time.Second, 31*time.Second,
 			stderr, nil)
 
@@ -846,7 +828,7 @@ func TestClassifyAndLogOutcome(t *testing.T) {
 		stderr := &capbuf.Buffer{Max: 1024}
 		_, _ = stderr.Write([]byte("permission denied"))
 
-		_, done, err := classifyAndLogOutcome(t.Context(), t.Context(), log,
+		_, done, err := classifyAndLogOutcome(t.Context(), log,
 			"scan", errors.New("exit status 1"), time.Minute, 2*time.Second,
 			stderr, nil)
 
@@ -876,7 +858,7 @@ func TestClassifyAndLogOutcome(t *testing.T) {
 		stdout := &capbuf.Buffer{Max: 1024}
 		_, _ = stdout.Write([]byte("actionout"))
 
-		_, done, err := classifyAndLogOutcome(t.Context(), t.Context(), log,
+		_, done, err := classifyAndLogOutcome(t.Context(), log,
 			"action", errors.New("exit status 1"), time.Minute, time.Second,
 			stderr, stdout, "action", "link")
 
@@ -900,8 +882,8 @@ func TestClassifyAndLogOutcome(t *testing.T) {
 // summary. fclones prints its summary on stderr, which is where
 // resolveActionSummary looks first.
 func summaryRunner(line string) scheduler.CommandRunner {
-	return func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, "sh", "-c", `printf '%s\n' "$1" >&2`, "summaryRunner", line)
+	return func(ctx context.Context, _ string, _ ...string) *scheduler.Command {
+		return scheduler.NewCommandRunner(scheduler.DefaultGrace)(ctx, "sh", "-c", `printf '%s\n' "$1" >&2`, "summaryRunner", line)
 	}
 }
 
@@ -1008,7 +990,7 @@ func TestClassifyAndLogOutcomeSanitizesCapturedOutput(t *testing.T) {
 	_, _ = stderr.Write([]byte(raw))
 	_, _ = stdout.Write([]byte(raw))
 
-	_, _, _ = classifyAndLogOutcome(t.Context(), t.Context(), log,
+	_, _, _ = classifyAndLogOutcome(t.Context(), log,
 		"action", errors.New("exit status 1"), time.Minute, time.Second,
 		stderr, stdout)
 

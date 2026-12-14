@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/cplieger/go/scheduler/v3"
 )
 
 // phaseOutcome classifies the result of a subprocess execution phase.
@@ -13,9 +15,9 @@ var _ fmt.Stringer = phaseOutcome(0)
 
 const (
 	outcomeSuccess   phaseOutcome = iota
-	outcomeTimeout                // phase context deadline exceeded, parent still alive
-	outcomeShutdown               // parent context cancelled (SIGTERM/SIGINT)
-	outcomeExecError              // subprocess returned non-zero for other reasons
+	outcomeTimeout                // the phase deadline stopped the child
+	outcomeShutdown               // SIGTERM/SIGINT stopped the child
+	outcomeExecError              // the child failed, or its process group outlived its stop
 )
 
 func (o phaseOutcome) String() string {
@@ -33,19 +35,23 @@ func (o phaseOutcome) String() string {
 	}
 }
 
-// classifyExecOutcome is the single source of truth for the 3-way
-// timeout/shutdown/exec_error classification used by both scan and action phases.
-func classifyExecOutcome(ctx, phaseCtx context.Context, runErr error) phaseOutcome {
-	if runErr == nil {
+// classifyExecOutcome classifies a phase from its child's Wait error, which
+// carries a context's error only when that context's stop reached the running
+// child. A process group that outlived its SIGKILL fails the phase whatever
+// ended the child, so it is checked before the timeout and shutdown arms.
+func classifyExecOutcome(runErr error) phaseOutcome {
+	switch {
+	case runErr == nil:
 		return outcomeSuccess
-	}
-	if errors.Is(phaseCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+	case errors.Is(runErr, scheduler.ErrGroupSurvived):
+		return outcomeExecError
+	case errors.Is(runErr, context.DeadlineExceeded):
 		return outcomeTimeout
-	}
-	if ctx.Err() != nil {
+	case errors.Is(runErr, context.Canceled):
 		return outcomeShutdown
+	default:
+		return outcomeExecError
 	}
-	return outcomeExecError
 }
 
 // runOnceOutcome classifies how a single run-once scan (SCAN_INTERVAL=0)

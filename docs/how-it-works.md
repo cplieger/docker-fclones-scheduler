@@ -24,7 +24,7 @@ To replace a copy with a link, fclones first renames the copy to a temporary nam
 
 When the run ends, the container hands its verdict to its health state, the metrics and the `run finished` record in one step, so the three always agree. [Monitoring and alerts](monitoring.md#the-run-finished-record) lists the record's fields.
 
-Each phase runs under `SCAN_TIMEOUT`, `12h` by default. A stop signal ends the running phase, and the run then counts as interrupted, not failed.
+Each phase runs under `SCAN_TIMEOUT`, `12h` by default. A stop signal ends the running phase, and the run then counts as interrupted, not failed. When a phase ends, on its own, at its timeout or at a stop signal, the container sends SIGTERM to fclones and every process it started that still runs, then SIGKILL 5 seconds later. A process that survives the SIGKILL is logged as `scan failed` or `action failed` with `outcome=exec_error`.
 
 ## The schedule
 

@@ -127,7 +127,7 @@ func streamAttrs(stderr, stdout *capbuf.Buffer) []any {
 // action phase passes its stdout buffer (the scan passes nil) and any
 // phase-specific attrs via extra.
 func classifyAndLogOutcome(
-	parent, phaseCtx context.Context,
+	parent context.Context,
 	log *slog.Logger,
 	phase string,
 	runErr error,
@@ -135,7 +135,7 @@ func classifyAndLogOutcome(
 	stderr, stdout *capbuf.Buffer,
 	extra ...any,
 ) (outcome phaseOutcome, done bool, err error) {
-	switch outcome = classifyExecOutcome(parent, phaseCtx, runErr); outcome {
+	switch outcome = classifyExecOutcome(runErr); outcome {
 	case outcomeSuccess:
 		return outcome, false, nil
 	case outcomeShutdown:
@@ -248,7 +248,7 @@ func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd sche
 		log.Warn("failed to close report temp file", "error", cerr)
 	}
 
-	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, scanCtx, log, phaseScan, runErr,
+	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, log, phaseScan, runErr,
 		cfg.PhaseTimeout, duration, errBuf, nil); done {
 		return rep.ended(runResult(outcome.String()), phaseErr)
 	}
@@ -504,7 +504,7 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, log *
 		log.Warn("fclones emitted a no-newline output flood; partial line force-flushed at cap",
 			"flood_count", n, "cap_bytes", linefilter.MaxLineBytes)
 	}
-	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, actionCtx, log, phaseAction, runErr,
+	if outcome, done, phaseErr := classifyAndLogOutcome(ctx, log, phaseAction, runErr,
 		cfg.PhaseTimeout, duration, actionStderr, actionStdout, "action", cfg.Action); done {
 		act.result = runResult(outcome.String())
 		return act, phaseErr
