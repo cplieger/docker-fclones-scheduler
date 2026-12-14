@@ -347,8 +347,8 @@ pairs:
 			}
 			log.Info("duplicate file",
 				"group", i+1,
-				"keeper", g.Keeper,
-				"duplicate", dup,
+				"keeper", textsafe.Sanitize(g.Keeper),
+				"duplicate", textsafe.Sanitize(dup),
 				"size", g.SizePerDup)
 			pairsEmitted++
 		}

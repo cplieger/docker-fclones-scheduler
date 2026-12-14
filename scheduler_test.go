@@ -505,6 +505,34 @@ func TestLogDuplicateGroups(t *testing.T) {
 			t.Errorf("second group not labelled group=2 (one-based display), got %q", out)
 		}
 	})
+
+	t.Run("sanitizes the keeper and duplicate paths", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		log := slog.New(slog.NewJSONHandler(&buf, nil))
+
+		report := parsing.Report{
+			Groups: []parsing.DuplicateGroup{{
+				Keeper:     "/data/k\x1b[2J\u009b.txt",
+				SizePerDup: "1 KB",
+				Duplicates: []string{"/data/d\u202egnp\u2028.txt"},
+			}},
+			TotalGroups:     1,
+			TotalDuplicates: 1,
+		}
+		logDuplicateGroups(log, &report)
+
+		recs := jsonRecords(t, buf.String())
+		if len(recs) != 1 {
+			t.Fatalf("logDuplicateGroups logged %d records, want 1: %q", len(recs), buf.String())
+		}
+		if got, want := recs[0]["keeper"], "/data/k [2J .txt"; got != want {
+			t.Errorf("logged keeper = %q, want %q", got, want)
+		}
+		if got, want := recs[0]["duplicate"], "/data/d gnp .txt"; got != want {
+			t.Errorf("logged duplicate = %q, want %q", got, want)
+		}
+	})
 }
 
 func TestShouldRunAction(t *testing.T) {
