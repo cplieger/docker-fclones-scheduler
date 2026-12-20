@@ -62,7 +62,7 @@ services:
 
 Run `docker logs fclones`. You should see a `scan complete` line with `groups=` and `duplicate_files=` counts. If you see `cache directory verification failed`, check the causes in [Troubleshooting](#troubleshooting).
 
-On Unraid, open the **Apps** tab, search for fclones-scheduler and click **Install**. The template runs the container as user 99 and group 100. If the container stops with `cache directory verification failed` and `not owned by the expected uid`, run `chown 99:100 /mnt/user/appdata/fclones-scheduler` in the Unraid terminal. If it logs a `cache.folder.reach_wide` warning whose `reach` names other users, run `chmod 700` on that folder to keep it to its owner.
+On Unraid, open the **Apps** tab, search for fclones-scheduler and click **Install**. The template runs the container as user 99 and group 100. If the container stops with `cache directory verification failed` and `not owned by the expected uid`, run `chown 99:100 /mnt/user/appdata/fclones-scheduler` in the Unraid terminal. That path is the template's default cache folder. A `cache.folder.reach_wide` warning whose `reach` reads `directory reachable by` names who else can enter the folder: remove that access, with `chmod 700` for its mode and `setfacl` for an access list. `reach unproven` means the container could not read who can.
 
 ## Configuration reference
 

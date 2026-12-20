@@ -73,12 +73,13 @@ services:
 
 `/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns and can read, write and enter, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning and runs.
 
-The container's user is the one `user:` names, or `65532:65532` without a `user:` line. With rootless Docker or user namespace remapping, use the host IDs that user maps to. Give it the folder for your kind of mount:
+The container's user is the one `user:` names, or `65532:65532` without a `user:` line. Give it the folder for your kind of mount:
 
-- A host folder: create it before the first start with `sudo mkdir -p -m 700 <host folder> && sudo chown <PUID>:<PGID> <host folder>`. For a folder that already exists, run `sudo chown <PUID>:<PGID> <host folder>` and `sudo chmod 700 <host folder>`. A host folder that Docker creates for a missing path belongs to root, and the container stops until you give it to its user.
-- A named or anonymous volume: Docker creates a new volume owned by root, and Compose names it `<project>_<volume>`. Read its name from the container with `docker inspect -f '{{range .Mounts}}{{if eq .Destination "/cache"}}{{.Name}}{{end}}{{end}}' <container>`, then give it once with `docker run --rm -v <volume name>:/cache busybox sh -c 'chown <PUID>:<PGID> /cache && chmod 700 /cache'`.
+- A host folder: create it on the Docker host before the first start with `sudo mkdir -p -m 700 <host folder> && sudo chown <PUID>:<PGID> <host folder>`. For a folder that already exists, run `sudo chown <PUID>:<PGID> <host folder>`, and `sudo chmod 700 <host folder>` to keep it to its owner. With rootless Docker or user namespace remapping, use the host IDs that user maps to. A host folder that Docker creates for a missing path belongs to root, and the container stops until you give it to its user.
+- A named volume: Docker creates a new volume owned by root, and Compose names a volume it manages `<project>_<volume>` by default. Read its name from the container with `docker inspect -f '{{range .Mounts}}{{if eq .Destination "/cache"}}{{.Name}}{{end}}{{end}}' <container>`, then give it once with `docker run --rm -v <volume name>:/cache busybox sh -c 'chown <PUID>:<PGID> /cache && chmod 700 /cache'`.
+- An anonymous volume (`-v /cache` with no source): a new container gets a new one, owned by root. Mount a named volume or a host folder instead.
 - A tmpfs, which keeps nothing across restarts: name the user in its options, as in `tmpfs: ["/cache:uid=<PUID>,gid=<PGID>,mode=0700"]` in compose or `--tmpfs /cache:uid=<PUID>,gid=<PGID>,mode=0700` with `docker run`. The hash cache then starts empty at each start, and the built-in schedule scans at each start.
-- A Kubernetes `emptyDir`: it belongs to root, and `fsGroup` changes only its group. Give it to `runAsUser` with an init container that runs `chown <PUID>:<PGID> /cache` as root.
+- A Kubernetes `emptyDir`: it belongs to root, and `fsGroup` leaves its owner unchanged. Add an init container that mounts the same volume at `/cache` and runs `chown <PUID>:<PGID> /cache` as uid 0 with the `CHOWN` capability, where `<PUID>` is the app container's `runAsUser`. Where policy forbids that, use a volume provisioned for that uid.
 - A symlink at `/cache`: mount the folder it points to at `/cache` instead.
 
 The `error` field of that line names the cause:
@@ -88,7 +89,7 @@ The `error` field of that line names the cause:
 - `permission denied` on a folder the user owns: run `chmod 700` on it, so its owner can read, write and enter it.
 - `read-only file system`: mount it writable.
 - `no space left on device` or `disk quota exceeded`: free some space.
-- `verification timed out`: the folder's storage did not answer within 10 seconds. Check the disk or network share behind it.
+- `verification timed out`: the check did not finish within 10 seconds. Check the disk or network share behind the folder.
 
 ## Extra fclones options
 

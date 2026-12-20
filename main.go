@@ -70,13 +70,7 @@ func run(ctx context.Context) error {
 
 	cfg, err := bootstrap(ctx)
 	if errors.Is(err, errStartStopped) {
-		if cfg.Mode == modeOnce {
-			// The exit code is the batch result, so the stop is no clean end.
-			slog.Warn("run-once stopped before its scan; batch run failed", logKeyOutcome, "shutdown")
-			return err
-		}
-		slog.Info("stopped during the start-up checks", logKeyOutcome, "shutdown")
-		return nil
+		return startStopped(cfg.Mode)
 	}
 	if err != nil {
 		return err
@@ -85,8 +79,23 @@ func run(ctx context.Context) error {
 	// Safe here: this process has no scan in flight at startup, and the
 	// sweep takes the cross-container lock before touching anything.
 	cleanStaleReports()
+	if ctx.Err() != nil {
+		return startStopped(cfg.Mode)
+	}
 
 	return serve(ctx, &cfg, st, &readiness{})
+}
+
+// startStopped applies the mode's stop rule to a stop during the start-up
+// checks: a clean shutdown in the long-running modes, a failed batch in the
+// one-scan mode, whose exit code is the batch result.
+func startStopped(mode runMode) error {
+	if mode == modeOnce {
+		slog.Warn("run-once stopped before its scan; batch run failed", logKeyOutcome, "shutdown")
+		return errStartStopped
+	}
+	slog.Info("stopped during the start-up checks", logKeyOutcome, "shutdown")
+	return nil
 }
 
 // completedStampPath is where the reporter records every completed run; a

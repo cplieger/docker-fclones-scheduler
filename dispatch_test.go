@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -56,7 +57,7 @@ func TestDispatch_unknownSubcommandOmitsOperand(t *testing.T) {
 // daemon catches its stop signal before the start-up checks. A SIGTERM while
 // the cache check runs ends the start as a shutdown: the long-running modes
 // exit 0 with an INFO line, the one-scan mode exits 1 with a WARN, and none
-// reports a cache fault, even when the check then succeeds. The test holds
+// reports a cache fault, even when the stopped check passes. The test holds
 // its own SIGTERM subscription until each probe has sent its signal, so a
 // signal the daemon does not catch fails the test on the timeout text
 // instead of killing the test binary.
@@ -90,7 +91,10 @@ func TestDispatch_stopDuringTheCacheCheckFollowsTheModesStopRule(t *testing.T) {
 					return nil, err
 				}
 				<-ctx.Done()
-				return nil, nil
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return nil, nil
+				}
+				return nil, ctx.Err()
 			}
 
 			var code int
