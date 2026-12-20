@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -14,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/slogx/capture"
 	"pgregory.net/rapid"
 )
@@ -244,14 +247,86 @@ func TestVerifyDirHappyPath(t *testing.T) {
 	}
 }
 
-func TestVerifyDirCreatesMissingSubpath(t *testing.T) {
+// TestVerifyDirRefusesAMissingFolder pins that /cache is a volume the
+// operator provides: a missing folder is refused and never created.
+func TestVerifyDirRefusesAMissingFolder(t *testing.T) {
 	t.Parallel()
-	subdir := filepath.Join(t.TempDir(), "a", "b", "c")
-	if err := verifyDir(t.Context(), subdir, 5*time.Second); err != nil {
-		t.Errorf("verifyDir creating nested dir: unexpected error: %v", err)
+	dir := filepath.Join(t.TempDir(), "cache")
+	if err := verifyDir(t.Context(), dir, 5*time.Second); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("verifyDir on a missing folder: error = %v, want fs.ErrNotExist", err)
 	}
-	if _, err := os.Stat(subdir); err != nil {
-		t.Errorf("expected %s to exist, got stat error: %v", subdir, err)
+	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("verifyDir created the missing folder: Lstat error = %v, want fs.ErrNotExist", err)
+	}
+}
+
+// TestVerifyDirRefusesASymlink pins that a /cache whose target can be
+// redirected is refused before anything is written through it.
+func TestVerifyDirRefusesASymlink(t *testing.T) {
+	t.Parallel()
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "cache")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatalf("setup: os.Symlink: %v", err)
+	}
+	if err := verifyDir(t.Context(), link, 5*time.Second); !errors.Is(err, filesafe.ErrSymlinkTarget) {
+		t.Errorf("verifyDir on a symlink: error = %v, want filesafe.ErrSymlinkTarget", err)
+	}
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+		t.Errorf("symlink target after verifyDir: entries %v, error %v; want it empty", entries, err)
+	}
+}
+
+// TestVerifyDirRefusesAFolderAnotherUserOwns pins the owner check. Only root
+// can give a folder to another user, so the test needs root.
+func TestVerifyDirRefusesAFolderAnotherUserOwns(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() != 0 {
+		t.Skip("needs root to give the folder to another user")
+	}
+	dir := t.TempDir()
+	if err := os.Chown(dir, 12345, 12345); err != nil {
+		t.Fatalf("setup: os.Chown: %v", err)
+	}
+	if err := verifyDir(t.Context(), dir, 5*time.Second); !errors.Is(err, filesafe.ErrNotOwned) {
+		t.Errorf("verifyDir on another user's folder: error = %v, want filesafe.ErrNotOwned", err)
+	}
+}
+
+// TestVerifyDirWarnsOnceWhenOthersCanReachTheFolder pins the start warning:
+// one line naming who can reach the folder, as filesafe reports it, and no
+// path; an owner-only folder logs none. Not parallel: it reads the default
+// logger.
+func TestVerifyDirWarnsOnceWhenOthersCanReachTheFolder(t *testing.T) {
+	logs := captureLogs(t, slog.LevelWarn)
+	private := t.TempDir()
+	if err := verifyDir(t.Context(), private, 5*time.Second); err != nil {
+		t.Fatalf("verifyDir on an owner-only folder: %v", err)
+	}
+	if got := logs.String(); got != "" {
+		t.Fatalf("verifyDir on an owner-only folder logged %q, want nothing", got)
+	}
+
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0o770); err != nil {
+		t.Fatalf("setup: os.Chmod: %v", err)
+	}
+	want, err := filesafe.CheckDataDir(shared)
+	if err != nil || want == nil {
+		t.Fatalf("setup: filesafe.CheckDataDir on a 0770 folder = %v, %v; want a reach", want, err)
+	}
+	if err := verifyDir(t.Context(), shared, 5*time.Second); err != nil {
+		t.Fatalf("verifyDir on a 0770 folder: %v", err)
+	}
+	got := logs.String()
+	if n := strings.Count(got, "msg="+cacheReachWideMsg); n != 1 {
+		t.Fatalf("verifyDir on a 0770 folder logged %d %s lines, want 1; logs = %q", n, cacheReachWideMsg, got)
+	}
+	if !strings.Contains(got, "level=WARN") || !strings.Contains(got, strconv.Quote(want.String())) {
+		t.Errorf("warning = %q, want level WARN and reach=%q", got, want.String())
+	}
+	if strings.Contains(got, shared) {
+		t.Errorf("warning = %q, want no path in it", got)
 	}
 }
 
@@ -765,15 +840,15 @@ func TestVerifyDirTimeoutOnCancelledContext(t *testing.T) {
 	// could win the race).
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	blockingProbe := func(context.Context, string) error {
+	blockingProbe := func(context.Context, string) (*filesafe.Reach, error) {
 		<-release
-		return nil
+		return nil, nil
 	}
 
 	// Deliberately pre-cancelled (not t.Context()) to drive the cancel arm.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := verifyDirWithProbe(ctx, t.TempDir(), 5*time.Second, blockingProbe)
+	_, err := verifyDirWithProbe(ctx, t.TempDir(), 5*time.Second, blockingProbe)
 	if err == nil {
 		t.Fatal("verifyDirWithProbe with cancelled context: expected error, got nil")
 	}
@@ -796,14 +871,14 @@ func TestVerifyDirWithProbeBoundsHungProbeByTimeout(t *testing.T) {
 		// cancellation, must bound a hung probe.
 		release := make(chan struct{})
 		t.Cleanup(func() { close(release) })
-		hungProbe := func(context.Context, string) error {
+		hungProbe := func(context.Context, string) (*filesafe.Reach, error) {
 			<-release
-			return nil
+			return nil, nil
 		}
 
 		const timeout = 50 * time.Millisecond
 		start := time.Now()
-		err := verifyDirWithProbe(t.Context(), t.TempDir(), timeout, hungProbe)
+		_, err := verifyDirWithProbe(t.Context(), t.TempDir(), timeout, hungProbe)
 		elapsed := time.Since(start)
 
 		if err == nil {
@@ -855,28 +930,24 @@ func TestSetupLoggerLevels(t *testing.T) {
 	}
 }
 
-// TestVerifyDirParentNotADirectory pins a root-safe start refusal: a regular
-// file standing in for a parent path component fails at filesafe's "create
-// directory" phase, and the error names no path, because the caller logs the
-// path itself.
-func TestVerifyDirParentNotADirectory(t *testing.T) {
+// TestVerifyDirRefusesAFileInPlaceOfTheFolder pins a root-safe start
+// refusal: a regular file where the folder should be is refused as not a
+// directory, and the error names no path, because the caller logs the path
+// itself.
+func TestVerifyDirRefusesAFileInPlaceOfTheFolder(t *testing.T) {
 	t.Parallel()
-	parent := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(parent, []byte("x"), 0o644); err != nil {
+	file := filepath.Join(t.TempDir(), "cache")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatalf("setup: os.WriteFile: %v", err)
 	}
-	target := filepath.Join(parent, "child")
 
-	err := verifyDir(t.Context(), target, 5*time.Second)
+	err := verifyDir(t.Context(), file, 5*time.Second)
 
-	if err == nil {
-		t.Fatalf("verifyDir(%q) error = nil, want a refusal when a parent path component is a regular file", target)
+	if !errors.Is(err, filesafe.ErrNotDirectory) {
+		t.Fatalf("verifyDir(%q) error = %v, want filesafe.ErrNotDirectory", file, err)
 	}
-	if !strings.Contains(err.Error(), "create directory") {
-		t.Errorf("verifyDir(%q) error = %q, want it to name the create directory phase", target, err)
-	}
-	if strings.Contains(err.Error(), parent) {
-		t.Errorf("verifyDir(%q) error = %q, want no path in it", target, err)
+	if strings.Contains(err.Error(), file) {
+		t.Errorf("verifyDir(%q) error = %q, want no path in it", file, err)
 	}
 }
 

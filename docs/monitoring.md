@@ -74,6 +74,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | Message | Level | Fields worth reading |
 | --- | --- | --- |
 | `container started (built-in scheduling)` or `(external scheduling)` | INFO | `mode`, `interval`, `target`, `action`, `startup_scan` |
+| `cache.folder.reach_wide` | WARN | `reach`, who besides its owner can reach `/cache` by the folder's mode or access list, or `reach unproven` when that could not be shown. Logged once at start; the container keeps running. Remove that access on the host folder unless another user needs it |
 | `scan starting` | INFO | `target`, `args`, `timeout` |
 | `scan complete` | INFO | `duration_s`, `groups`, `duplicate_files`, `redundant_human`, `duplicates_found` |
 | `duplicate file` | INFO | `group`, `keeper`, `duplicate`, `size` |
