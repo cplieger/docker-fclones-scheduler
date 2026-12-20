@@ -212,11 +212,12 @@ type ActionSummary struct {
 	// bound ("reclaimed up to X"). The dedupe action does this because the
 	// dedup ioctl is advisory; link and remove report an exact figure.
 	Estimated bool
-	// Matched is true when a recognizable "Processed ... reclaimed ..."
-	// summary line was found and Files/ReclaimedBytes/Estimated were parsed
-	// from it. It is false on the fallback path, where RawLine carries the
-	// last non-empty output line (or nothing): there the zero metrics mean
-	// "no summary recognized", not "nothing reclaimed".
+	// Matched is true when a "Processed ... reclaimed ..." summary line was
+	// recognized; Files, ReclaimedBytes and Estimated are read from it, and
+	// a field that does not parse stays zero. It is false on the fallback
+	// path, where RawLine carries the last non-empty output line (or
+	// nothing): there the zero metrics mean "no summary recognized", not
+	// "nothing reclaimed".
 	Matched bool
 }
 
