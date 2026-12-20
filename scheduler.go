@@ -41,8 +41,8 @@ const logKeyOutcome = "outcome"
 
 // cleanStaleReports removes orphaned fclones report temp files left in /cache
 // by a previous scan whose `defer os.Remove` never ran (SIGKILL after grace,
-// OOM, power loss). /cache is a persistent volume, so orphans accumulate
-// across restarts. Takes the same advisory flock scans use before sweeping,
+// OOM, power loss). /cache is usually a persistent volume, so orphans can
+// accumulate across restarts. Takes the same advisory flock scans use before sweeping,
 // so it never unlinks a report owned by a concurrent scan in any process.
 func cleanStaleReports() {
 	lock, ok, lockErr := scheduler.TryLock(lockFile)

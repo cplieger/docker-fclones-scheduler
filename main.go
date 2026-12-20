@@ -134,8 +134,9 @@ var errStartStopped = errors.New("start stopped by a signal")
 // bootstrap performs the shared startup prologue for every mode: installs
 // the logger, loads and validates config, and verifies the cache directory
 // is writable. Each failure is logged exactly once at the layer with the
-// most context. A stop during the cache check returns errStartStopped with
-// the loaded config, so run can apply the mode's stop rule.
+// most context. A stop during the cache check, or as it ends, returns
+// errStartStopped with the loaded config, so run can apply the mode's stop
+// rule.
 func bootstrap(ctx context.Context) (config, error) {
 	setupLogger()
 
@@ -144,10 +145,11 @@ func bootstrap(ctx context.Context) (config, error) {
 		return config{}, err
 	}
 
-	if err := verifyCacheDir(ctx); err != nil {
-		if ctx.Err() != nil {
-			return cfg, errStartStopped
-		}
+	err = verifyCacheDir(ctx)
+	if ctx.Err() != nil {
+		return cfg, errStartStopped
+	}
+	if err != nil {
 		slog.Error("cache directory verification failed",
 			"path", cacheDir, "uid", os.Getuid(), logKeyOutcome, "cache_error", "error", err)
 		return config{}, err

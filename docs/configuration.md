@@ -71,16 +71,24 @@ services:
 
 ## The cache folder
 
-`/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning and runs.
+`/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns and can read, write and enter, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning and runs.
 
-The container's user is the one `user:` names, or `65532:65532` without a `user:` line. Give it the folder for your kind of mount:
+The container's user is the one `user:` names, or `65532:65532` without a `user:` line. With rootless Docker or user namespace remapping, use the host IDs that user maps to. Give it the folder for your kind of mount:
 
-- A host folder: `sudo mkdir -p -m 700 <host folder> && sudo chown <PUID>:<PGID> <host folder>`. For a folder that already exists, `sudo chmod 700 <host folder>` keeps it to its owner. When the host folder is missing, Docker creates it owned by root, and the container stops until you give it to its user.
-- A named volume: Docker creates a new volume owned by root. Give it once with `docker run --rm -v <volume>:/cache busybox sh -c 'chown <PUID>:<PGID> /cache && chmod 700 /cache'`.
-- A tmpfs, which keeps nothing across restarts: name the user in its options, as in `tmpfs: ["/cache:uid=<PUID>,gid=<PGID>,mode=0700"]` in compose or `--tmpfs /cache:uid=<PUID>,gid=<PGID>,mode=0700` with `docker run`. Every start then runs a scan, and fclones reads every file again.
+- A host folder: create it before the first start with `sudo mkdir -p -m 700 <host folder> && sudo chown <PUID>:<PGID> <host folder>`. For a folder that already exists, run `sudo chown <PUID>:<PGID> <host folder>` and `sudo chmod 700 <host folder>`. A host folder that Docker creates for a missing path belongs to root, and the container stops until you give it to its user.
+- A named or anonymous volume: Docker creates a new volume owned by root, and Compose names it `<project>_<volume>`. Read its name from the container with `docker inspect -f '{{range .Mounts}}{{if eq .Destination "/cache"}}{{.Name}}{{end}}{{end}}' <container>`, then give it once with `docker run --rm -v <volume name>:/cache busybox sh -c 'chown <PUID>:<PGID> /cache && chmod 700 /cache'`.
+- A tmpfs, which keeps nothing across restarts: name the user in its options, as in `tmpfs: ["/cache:uid=<PUID>,gid=<PGID>,mode=0700"]` in compose or `--tmpfs /cache:uid=<PUID>,gid=<PGID>,mode=0700` with `docker run`. The hash cache then starts empty at each start, and the built-in schedule scans at each start.
+- A Kubernetes `emptyDir`: it belongs to root, and `fsGroup` changes only its group. Give it to `runAsUser` with an init container that runs `chown <PUID>:<PGID> /cache` as root.
 - A symlink at `/cache`: mount the folder it points to at `/cache` instead.
 
-When the check fails on a folder the container's user owns, the folder is mounted read-only, or its filesystem is full or over quota: mount it writable, or free some space.
+The `error` field of that line names the cause:
+
+- `not owned by the expected uid`: give the folder to the container's user, as above.
+- `no such file or directory`, `target is a symlink` or `not a directory`: mount an existing folder at `/cache`.
+- `permission denied` on a folder the user owns: run `chmod 700` on it, so its owner can read, write and enter it.
+- `read-only file system`: mount it writable.
+- `no space left on device` or `disk quota exceeded`: free some space.
+- `verification timed out`: the folder's storage did not answer within 10 seconds. Check the disk or network share behind it.
 
 ## Extra fclones options
 
