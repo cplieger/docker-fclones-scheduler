@@ -160,12 +160,18 @@ const envFclonesArgs = "FCLONES_ARGS"
 // reaches the log.
 var errInvalidScanTimeout = errors.New("invalid SCAN_TIMEOUT: want zero (no timeout) or a positive Go duration such as 12h")
 
+// scanTimeoutKey is read at start and by the built-in health probe.
+var scanTimeoutKey = envx.K("SCAN_TIMEOUT")
+
+// allowUnsafeArgsKey switches the argument guardrails off.
+var allowUnsafeArgsKey = envx.K("ALLOW_UNSAFE_ARGS")
+
 // loadScanTimeout reads SCAN_TIMEOUT via envx.DurationStrict, defaulting to
 // defaultScanTimeout when unset. Zero disables the per-phase deadline. A
 // negative value is rejected as a likely typo rather than silently bricking
 // the container with an already-expired context.
 func loadScanTimeout() (time.Duration, error) {
-	scanTimeout, ok, err := envx.DurationStrict(envx.K("SCAN_TIMEOUT"))
+	scanTimeout, ok, err := envx.DurationStrict(scanTimeoutKey)
 	if err != nil {
 		slog.Error("invalid SCAN_TIMEOUT", logKeyOutcome, "config_error", "error", errInvalidScanTimeout)
 		return 0, errInvalidScanTimeout
@@ -320,10 +326,10 @@ func validateArgEnvs(argsStr, actionArgs, scanPaths string, a action) error {
 	// ALLOW_UNSAFE_ARGS accepts only the exact spelling "true"
 	// (case-insensitive), not envx.Bool's tolerant 1/yes/on set, since it
 	// disables command-injection guardrails.
-	unsafeAllowed := strings.EqualFold(cmp.Or(envx.String(envx.K("ALLOW_UNSAFE_ARGS")), "false"), "true")
+	unsafeAllowed := strings.EqualFold(cmp.Or(envx.String(allowUnsafeArgsKey), "false"), "true")
 	if unsafeAllowed {
 		slog.Warn("unsafe flags allowed, command injection guardrails disabled",
-			"env", "ALLOW_UNSAFE_ARGS")
+			"env", allowUnsafeArgsKey.String())
 	}
 	for _, p := range []struct{ raw, env string }{
 		{argsStr, envFclonesArgs},
