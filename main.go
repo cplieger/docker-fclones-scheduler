@@ -39,7 +39,11 @@ func dispatch() int {
 
 	switch cmd {
 	case "daemon":
-		if err := run(context.Background()); err != nil {
+		// Caught before the start-up checks, so a stop during them ends the
+		// start as a shutdown instead of killing the process.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := run(ctx); err != nil {
 			return 1
 		}
 		return 0
@@ -56,7 +60,7 @@ func dispatch() int {
 
 // run is the composition root for the long-running container (the default
 // no-arg command): wires dependencies and dispatches on the configured mode.
-// Returning an error exits non-zero.
+// ctx ends at a stop signal. Returning an error exits non-zero.
 func run(ctx context.Context) error {
 	// Constructed before bootstrap so a startup failure (e.g. /cache
 	// read-only or full) still clears a stale healthy marker from a
@@ -65,6 +69,15 @@ func run(ctx context.Context) error {
 	defer st.BeginDrain()
 
 	cfg, err := bootstrap(ctx)
+	if errors.Is(err, errStartStopped) {
+		if cfg.Mode == modeOnce {
+			// The exit code is the batch result, so the stop is no clean end.
+			slog.Warn("run-once stopped before its scan; batch run failed", logKeyOutcome, "shutdown")
+			return err
+		}
+		slog.Info("stopped during the start-up checks", logKeyOutcome, "shutdown")
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -72,9 +85,6 @@ func run(ctx context.Context) error {
 	// Safe here: this process has no scan in flight at startup, and the
 	// sweep takes the cross-container lock before touching anything.
 	cleanStaleReports()
-
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	return serve(ctx, &cfg, st, &readiness{})
 }
@@ -117,10 +127,15 @@ func serve(ctx context.Context, cfg *config, st *health.Status, ready *readiness
 	}
 }
 
+// errStartStopped is bootstrap's error when a stop signal ended the cache
+// check: a shutdown, not a fault of the folder.
+var errStartStopped = errors.New("start stopped by a signal")
+
 // bootstrap performs the shared startup prologue for every mode: installs
 // the logger, loads and validates config, and verifies the cache directory
 // is writable. Each failure is logged exactly once at the layer with the
-// most context.
+// most context. A stop during the cache check returns errStartStopped with
+// the loaded config, so run can apply the mode's stop rule.
 func bootstrap(ctx context.Context) (config, error) {
 	setupLogger()
 
@@ -130,6 +145,9 @@ func bootstrap(ctx context.Context) (config, error) {
 	}
 
 	if err := verifyCacheDir(ctx); err != nil {
+		if ctx.Err() != nil {
+			return cfg, errStartStopped
+		}
 		slog.Error("cache directory verification failed",
 			"path", cacheDir, "uid", os.Getuid(), logKeyOutcome, "cache_error", "error", err)
 		return config{}, err

@@ -1,6 +1,6 @@
 # Configuration
 
-This page covers the settings that need more than one table row. They are the three scheduling modes, the folders to scan, extra fclones options, time limits, a slow first scan, the metrics page and the log settings. The [Configuration reference](../README.md#configuration-reference) in the README lists every variable with its default.
+This page covers the settings that need more than one table row. They are the three scheduling modes, the folders to scan, the cache folder, extra fclones options, time limits, a slow first scan, the metrics page and the log settings. The [Configuration reference](../README.md#configuration-reference) in the README lists every variable with its default.
 
 ## Scheduling
 
@@ -10,7 +10,7 @@ This page covers the settings that need more than one table row. They are the th
 
 Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second, so a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and the last two also log a warning.
 
-The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. Without a persistent `/cache` volume, every start runs a scan.
+The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. Without a persistent `/cache` volume, every start runs a scan. [The cache folder](#the-cache-folder) shows each kind of mount.
 
 The built-in schedule counts intervals from the last scan. To scan at a time of day, use an outside scheduler.
 
@@ -68,6 +68,19 @@ services:
     volumes:
       - "/path/to/media:/scandir"
 ```
+
+## The cache folder
+
+`/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning and runs.
+
+The container's user is the one `user:` names, or `65532:65532` without a `user:` line. Give it the folder for your kind of mount:
+
+- A host folder: `sudo mkdir -p -m 700 <host folder> && sudo chown <PUID>:<PGID> <host folder>`. For a folder that already exists, `sudo chmod 700 <host folder>` keeps it to its owner. When the host folder is missing, Docker creates it owned by root, and the container stops until you give it to its user.
+- A named volume: Docker creates a new volume owned by root. Give it once with `docker run --rm -v <volume>:/cache busybox sh -c 'chown <PUID>:<PGID> /cache && chmod 700 /cache'`.
+- A tmpfs, which keeps nothing across restarts: name the user in its options, as in `tmpfs: ["/cache:uid=<PUID>,gid=<PGID>,mode=0700"]` in compose or `--tmpfs /cache:uid=<PUID>,gid=<PGID>,mode=0700` with `docker run`. Every start then runs a scan, and fclones reads every file again.
+- A symlink at `/cache`: mount the folder it points to at `/cache` instead.
+
+When the check fails on a folder the container's user owns, the folder is mounted read-only, or its filesystem is full or over quota: mount it writable, or free some space.
 
 ## Extra fclones options
 

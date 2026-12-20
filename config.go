@@ -512,10 +512,14 @@ func verifyCacheDir(ctx context.Context) error {
 // cacheReachWideMsg is the start warning for a cache folder others can reach.
 const cacheReachWideMsg = "cache.folder.reach_wide"
 
-// verifyDir runs writeProbe on dir, bounded by timeout so a hung filesystem
+// cacheProbe is the check verifyDir runs; a package var so a test can hold
+// the start inside it.
+var cacheProbe = writeProbe
+
+// verifyDir runs cacheProbe on dir, bounded by timeout so a hung filesystem
 // cannot block startup.
 func verifyDir(ctx context.Context, dir string, timeout time.Duration) error {
-	reach, err := verifyDirWithProbe(ctx, dir, timeout, writeProbe)
+	reach, err := verifyDirWithProbe(ctx, dir, timeout, cacheProbe)
 	if err != nil {
 		return err
 	}
