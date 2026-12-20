@@ -79,16 +79,12 @@ func run(ctx context.Context) error {
 	// Safe here: this process has no scan in flight at startup, and the
 	// sweep takes the cross-container lock before touching anything.
 	cleanStaleReports()
-	if ctx.Err() != nil {
-		return startStopped(cfg.Mode)
-	}
 
 	return serve(ctx, &cfg, st, &readiness{})
 }
 
-// startStopped applies the mode's stop rule to a stop during the start-up
-// checks: a clean shutdown in the long-running modes, a failed batch in the
-// one-scan mode, whose exit code is the batch result.
+// startStopped ends a start a stop signal cut short by the mode's stop rule:
+// the one-scan mode fails, since its exit code is the batch result.
 func startStopped(mode runMode) error {
 	if mode == modeOnce {
 		slog.Warn("run-once stopped before its scan; batch run failed", logKeyOutcome, "shutdown")
@@ -115,16 +111,22 @@ func newReporter(cfg *config, st *health.Status) (*measure.Registry, *reporter) 
 
 // serve binds the metrics listener, then dispatches on the configured mode.
 // The bind comes before any run, so a bad METRICS_LISTEN_ADDR stops the
-// container at once instead of leaving it scanning with no page. ready is
-// /readyz: run-once opens it with the ops listener and closes it as the run
-// ends, the daemon modes open it once the trigger socket is bound.
+// container at once instead of leaving it scanning with no page. The bind is
+// the last start-up step: a stop signal that landed by its end starts no run.
+// ready is /readyz: run-once opens it with the ops listener and closes it as
+// the run ends, the daemon modes open it once the trigger socket is bound.
 func serve(ctx context.Context, cfg *config, st *health.Status, ready *readiness) error {
 	reg, rep := newReporter(cfg, st)
 	stopOps, err := serveOps(ctx, cfg, reg, newHealthz(st, cfg), ready, cfg.Mode == modeOnce)
+	if err == nil {
+		defer stopOps()
+	}
+	if ctx.Err() != nil {
+		return startStopped(cfg.Mode)
+	}
 	if err != nil {
 		return err
 	}
-	defer stopOps()
 
 	switch cfg.Mode {
 	case modeOnce:
@@ -136,16 +138,16 @@ func serve(ctx context.Context, cfg *config, st *health.Status, ready *readiness
 	}
 }
 
-// errStartStopped is bootstrap's error when a stop signal ended the cache
-// check: a shutdown, not a fault of the folder.
+// errStartStopped marks a start a stop signal ended: a shutdown, not a fault
+// of the folder or the config.
 var errStartStopped = errors.New("start stopped by a signal")
 
 // bootstrap performs the shared startup prologue for every mode: installs
 // the logger, loads and validates config, and verifies the cache directory
 // is writable. Each failure is logged exactly once at the layer with the
-// most context. A stop during the cache check, or as it ends, returns
-// errStartStopped with the loaded config, so run can apply the mode's stop
-// rule.
+// most context. A cache check a stop signal ended returns errStartStopped
+// with the loaded config, so run can apply the mode's stop rule; a stop after
+// a passing check is serve's.
 func bootstrap(ctx context.Context) (config, error) {
 	setupLogger()
 
@@ -154,11 +156,10 @@ func bootstrap(ctx context.Context) (config, error) {
 		return config{}, err
 	}
 
-	err = verifyCacheDir(ctx)
-	if ctx.Err() != nil {
-		return cfg, errStartStopped
-	}
-	if err != nil {
+	if err = verifyCacheDir(ctx); err != nil {
+		if ctx.Err() != nil {
+			return cfg, errStartStopped
+		}
 		slog.Error("cache directory verification failed",
 			"path", cacheDir, "uid", os.Getuid(), logKeyOutcome, "cache_error", "error", err)
 		return config{}, err

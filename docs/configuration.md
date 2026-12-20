@@ -10,7 +10,7 @@ This page covers the settings that need more than one table row. They are the th
 
 Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second, so a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and the last two also log a warning.
 
-The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. Without a persistent `/cache` volume, every start runs a scan. [The cache folder](#the-cache-folder) shows each kind of mount.
+The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. When no record of a recent scan survived on `/cache`, as on a new volume or a tmpfs, the built-in schedule scans at start. [The cache folder](#the-cache-folder) shows each kind of mount.
 
 The built-in schedule counts intervals from the last scan. To scan at a time of day, use an outside scheduler.
 
@@ -71,7 +71,7 @@ services:
 
 ## The cache folder
 
-`/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns and can read, write and enter, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning and runs.
+`/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns and can read, write and enter, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. A stop signal before the first run is a shutdown, never this refusal. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning, and the start goes on.
 
 The container's user is the one `user:` names, or `65532:65532` without a `user:` line. Give it the folder for your kind of mount:
 

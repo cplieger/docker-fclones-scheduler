@@ -41,14 +41,13 @@ const logKeyOutcome = "outcome"
 
 // cleanStaleReports removes orphaned fclones report temp files left in /cache
 // by a previous scan whose `defer os.Remove` never ran (SIGKILL after grace,
-// OOM, power loss). /cache is usually a persistent volume, so orphans can
-// accumulate across restarts. Takes the same advisory flock scans use before sweeping,
+// OOM, power loss). Takes the same advisory flock scans use before sweeping,
 // so it never unlinks a report owned by a concurrent scan in any process.
 func cleanStaleReports() {
-	lock, ok, lockErr := scheduler.TryLock(lockFile)
+	lock, ok, lockErr := scheduler.TryLock(scanLockPath)
 	if lockErr != nil {
 		slog.Warn("cannot acquire scan lock for stale-report sweep, skipping; orphaned report temp files (if any) will be reclaimed on a later startup",
-			"path", lockFile, "error", lockErr)
+			"path", scanLockPath, "error", lockErr)
 		return
 	}
 	if !ok {
@@ -57,7 +56,7 @@ func cleanStaleReports() {
 	}
 	defer lock.Unlock()
 
-	sweepStaleReports(cacheDir)
+	sweepStaleReports(reportDir)
 }
 
 // sweepStaleReports removes report temp files matching reportTempPattern in
@@ -185,8 +184,8 @@ func classifyAndLogOutcome(
 	}
 }
 
-// Where runFclonesJob takes its lock and writes its report; package vars so a
-// test can run the job outside the container.
+// Where runFclonesJob and the start-up sweep take the scan lock and find the
+// reports; package vars so a test can run them outside the container.
 var (
 	scanLockPath = lockFile
 	reportDir    = cacheDir

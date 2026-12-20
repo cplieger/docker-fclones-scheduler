@@ -119,9 +119,8 @@ const (
 	lockFile = cacheDir + "/.fclones.lock"
 
 	// stampFile records when the last scheduled scan completed and whether it
-	// succeeded. It lives on /cache so it survives a container recreate,
-	// letting built-in mode skip the startup scan when a recent scan already
-	// answered it; on a non-persistent /cache it degrades to always firing.
+	// succeeded. Built-in mode skips the startup scan while a recent record
+	// survives on /cache.
 	stampFile = cacheDir + "/.docker-fclones-scheduler-last-run"
 
 	// completedStampFile records every completed run of any trigger, so the
