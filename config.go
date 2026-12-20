@@ -513,23 +513,30 @@ func verifyCacheDir(ctx context.Context) error {
 const cacheReachWideMsg = "cache.folder.reach_wide"
 
 // verifyDir runs writeProbe on dir, bounded by timeout so a hung filesystem
-// cannot block startup. Who besides its owner can reach the folder is the
-// operator's call, set by the host folder's mode and access list, so a reach
-// logs one warning naming who, never the path, and the start goes on.
+// cannot block startup, and passes its reach to warnCacheReach.
 func verifyDir(ctx context.Context, dir string, timeout time.Duration) error {
 	reach, err := verifyDirWithProbe(ctx, dir, timeout, writeProbe)
 	if err != nil {
 		return err
 	}
-	if reach != nil {
-		slog.Warn(cacheReachWideMsg, "reach", reach.String())
-	}
+	warnCacheReach(reach)
 	return nil
 }
 
+// warnCacheReach logs one warning when principals besides the cache folder's
+// owner can reach it, or when filesafe could not show who can, rendering the
+// reach as filesafe words it and never the path. Who may reach the folder is
+// the operator's call, set by the host folder's mode and access list, so the
+// start goes on.
+func warnCacheReach(reach *filesafe.Reach) {
+	if reach != nil {
+		slog.Warn(cacheReachWideMsg, "reach", reach.String())
+	}
+}
+
 // writeProbe proves dir is a directory the process's user owns and returns
-// who else can reach it: nil for the owner alone, or a reach filesafe could
-// not prove. A missing dir, a symlink, another kind of file and a folder
+// who else can reach it: nil for the owner alone, else the principals, or a
+// reach filesafe could not show. A missing dir, a symlink, another kind of file and a folder
 // another user owns are refused, since whoever owns a folder can swap what
 // it holds. It then confirms a byte can be written and flushed inside dir,
 // so a full or over-quota dir fails here. The probe file is filesafe's own
@@ -551,12 +558,15 @@ func writeProbe(ctx context.Context, dir string) (*filesafe.Reach, error) {
 }
 
 // verifyDirWithProbe runs probe(dir) in a goroutine and returns its result,
-// or a timeout error if timeout elapses (or ctx is cancelled) first. probe is
-// a parameter so tests can inject a blocking probe to exercise the timeout
-// branch deterministically.
+// or verifyStopped's error if timeout elapses or ctx is cancelled first; a ctx
+// already done starts no probe. probe is a parameter so tests can inject a
+// blocking probe to exercise both branches deterministically.
 func verifyDirWithProbe(ctx context.Context, dir string, timeout time.Duration, probe func(context.Context, string) (*filesafe.Reach, error)) (*filesafe.Reach, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, verifyStopped(err, timeout)
+	}
 
 	type result struct {
 		reach *filesafe.Reach
@@ -571,6 +581,15 @@ func verifyDirWithProbe(ctx context.Context, dir string, timeout time.Duration, 
 	case r := <-done:
 		return r.reach, r.err
 	case <-ctx.Done():
-		return nil, fmt.Errorf("verification timed out after %s", timeout)
+		return nil, verifyStopped(ctx.Err(), timeout)
 	}
+}
+
+// verifyStopped is the error for a check that timeout or a cancellation
+// ended, wrapping the context's error so errors.Is tells the two apart.
+func verifyStopped(err error, timeout time.Duration) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("verification timed out after %s: %w", timeout, err)
+	}
+	return fmt.Errorf("verification stopped: %w", err)
 }

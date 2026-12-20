@@ -5,7 +5,7 @@ services:
     container_name: fclones
     restart: unless-stopped
     stop_grace_period: 30s  # a stop can wait up to 10 seconds for fclones to end
-    # Run "sudo mkdir -p /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones"
+    # Run "sudo mkdir -p /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones && sudo chmod 700 /opt/appdata/fclones"
     # before the first start, or the container exits. If .env sets PUID and PGID, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
 
@@ -18,4 +18,4 @@ services:
 
     volumes:
       - "/path/to/media:/scandir"  # link, remove and dedupe change files here, so this user must be able to write to it
-      - "/opt/appdata/fclones:/cache"  # the container exits at start if this user cannot write here
+      - "/opt/appdata/fclones:/cache"  # the container exits at start unless this folder exists, belongs to this user and takes writes
