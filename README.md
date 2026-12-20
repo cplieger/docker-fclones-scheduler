@@ -39,7 +39,7 @@ services:
     container_name: fclones
     restart: unless-stopped
     stop_grace_period: 30s  # a stop can wait up to 10 seconds for fclones to end
-    # Run "sudo mkdir -p /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones"
+    # Run "sudo mkdir -p -m 700 /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones"
     # before the first start, or the container exits. If .env sets PUID and PGID, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
 
@@ -52,15 +52,15 @@ services:
 
     volumes:
       - "/path/to/media:/scandir"  # link, remove and dedupe change files here, so this user must be able to write to it
-      - "/opt/appdata/fclones:/cache"  # the container exits at start if this user cannot write here
+      - "/opt/appdata/fclones:/cache"  # the container exits at start unless this folder exists, belongs to this user and takes writes
 ```
 
-1. Create the cache folder and give it to user 1000 with `sudo mkdir -p /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones`. If `.env` sets `PUID` and `PGID`, use those numbers.
+1. Create the cache folder, open to its owner only, and give it to user 1000 with `sudo mkdir -p -m 700 /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones`. If `.env` sets `PUID` and `PGID`, use those numbers.
 2. Replace `/path/to/media` with the folder to deduplicate. For `link`, `remove` and `dedupe`, that same user must be able to write to it.
 3. For a first run that changes nothing, set `FCLONES_ACTION` to `"group"`. The log then lists the duplicates and the space you would get back.
 4. Run `docker compose up -d`.
 
-Run `docker logs fclones`. You should see a `scan complete` line with `groups=` and `duplicate_files=` counts. If you see `cache directory verification failed`, the cache folder does not belong to the container's user, so repeat step 1, or its filesystem is full, so free some space.
+Run `docker logs fclones`. You should see a `scan complete` line with `groups=` and `duplicate_files=` counts. If you see `cache directory verification failed`, check the causes in [Troubleshooting](#troubleshooting).
 
 On Unraid, open the **Apps** tab, search for fclones-scheduler and click **Install**.
 
@@ -84,7 +84,7 @@ Settings are environment variables, read once at start, so recreate the containe
 | Mount | Description |
 | --- | --- |
 | `/scandir` | The folder to scan, matching `FCLONES_SCAN_PATHS`. `link`, `remove` and `dedupe` change files here, so the container's user must be able to write to it |
-| `/cache` | The fclones hash cache and the record of the last scan. The container exits at start when its user cannot write here |
+| `/cache` | The fclones hash cache and the record of the last scan. The container exits at start when this folder is missing, is a symlink, belongs to another user or takes no write. When other users can reach it, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning at start and runs |
 
 The image publishes no port. With `METRICS_LISTEN_ADDR` set, publish the port it names, such as `9469:9469`.
 
@@ -100,7 +100,7 @@ The container is unhealthy when the last scan failed, when its action failed or 
 
 With the built-in schedule, the container also turns unhealthy after 30 hours without a good scan at the default settings. An unhealthy container notifies nobody. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what does.
 
-- The container restarts in a loop with `cache directory verification failed`. If the cache folder does not belong to the container's user, repeat step 1 of the quick start. If its filesystem is full or over quota, free some space.
+- The container restarts in a loop with `cache directory verification failed`. If the cache folder is missing or belongs to another user, repeat step 1 of the quick start. If `/cache` is mounted read-only, mount it writable. If `/cache` is a file or a symlink inside the container, mount a real folder there. If its filesystem is full or over quota, free some space.
 - A run fails with `action reclaimed nothing`. The container's user cannot write to the scanned folder, or, for `dedupe`, the filesystem has no reflink support.
 - A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name or address to `ALLOWED_HOSTS`.
 - The container shows unhealthy during a long first scan. Raise `start_period`, as [Configuration](docs/configuration.md#a-slow-first-scan) shows.
