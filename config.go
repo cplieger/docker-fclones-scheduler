@@ -513,7 +513,7 @@ func verifyCacheDir(ctx context.Context) error {
 const cacheReachWideMsg = "cache.folder.reach_wide"
 
 // verifyDir runs writeProbe on dir, bounded by timeout so a hung filesystem
-// cannot block startup, and passes its reach to warnCacheReach.
+// cannot block startup.
 func verifyDir(ctx context.Context, dir string, timeout time.Duration) error {
 	reach, err := verifyDirWithProbe(ctx, dir, timeout, writeProbe)
 	if err != nil {
@@ -559,8 +559,8 @@ func writeProbe(ctx context.Context, dir string) (*filesafe.Reach, error) {
 
 // verifyDirWithProbe runs probe(dir) in a goroutine and returns its result,
 // or verifyStopped's error if timeout elapses or ctx is cancelled first; a ctx
-// already done starts no probe. probe is a parameter so tests can inject a
-// blocking probe to exercise both branches deterministically.
+// already done starts no probe. probe is a parameter so tests can inject one
+// that blocks.
 func verifyDirWithProbe(ctx context.Context, dir string, timeout time.Duration, probe func(context.Context, string) (*filesafe.Reach, error)) (*filesafe.Reach, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -585,11 +585,11 @@ func verifyDirWithProbe(ctx context.Context, dir string, timeout time.Duration, 
 	}
 }
 
-// verifyStopped is the error for a check that timeout or a cancellation
-// ended, wrapping the context's error so errors.Is tells the two apart.
+// verifyStopped wraps the context's error, so a caller can tell a deadline
+// from a cancellation.
 func verifyStopped(err error, timeout time.Duration) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("verification timed out after %s: %w", timeout, err)
+		return fmt.Errorf("verification timed out (limit %s): %w", timeout, err)
 	}
 	return fmt.Errorf("verification stopped: %w", err)
 }

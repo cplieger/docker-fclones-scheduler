@@ -45,7 +45,7 @@ The main process keeps its health verdict in memory. It writes a copy to the hea
 - A `link`, `remove` or `dedupe` action finds duplicates and processes none of them.
 - The report cannot be read.
 
-A failed check of `/cache` at start stops the container instead: the folder is missing, is not a folder, belongs to another user, or is full or read-only. The container then restarts in a loop until the folder is fixed.
+A failed check of `/cache` at start stops the container instead: the folder is missing, is not a folder, belongs to another user, or is full or read-only. With a restart policy such as `unless-stopped`, the container then restarts in a loop until the folder is fixed.
 
 It turns healthy again on the next successful scan, with no restart. A scan interrupted by a stop signal, unless its process group survived the SIGKILL, and a scan skipped because another container held the lock, leave the health state as the last real run set it. During shutdown the container reports unhealthy.
 

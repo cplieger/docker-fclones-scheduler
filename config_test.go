@@ -292,8 +292,10 @@ func TestVerifyDirRefusesAFolderAnotherUserOwns(t *testing.T) {
 		t.Skip("needs root to give the folder to another user")
 	}
 	dir := t.TempDir()
-	if err := os.Chown(dir, 12345, 12345); err != nil {
+	if err := os.Chown(dir, 12345, 12345); errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EINVAL) {
 		t.Skipf("this root cannot give the folder to uid 12345: %v", err)
+	} else if err != nil {
+		t.Fatalf("setup: os.Chown: %v", err)
 	}
 	if err := verifyDir(t.Context(), dir, 5*time.Second); !errors.Is(err, filesafe.ErrNotOwned) {
 		t.Errorf("verifyDir on another user's folder: error = %v, want filesafe.ErrNotOwned", err)
@@ -303,7 +305,7 @@ func TestVerifyDirRefusesAFolderAnotherUserOwns(t *testing.T) {
 // reachWarning is the one record warnCacheReach logs for reach, as the text
 // handler writes it after its time field.
 func reachWarning(reach string) string {
-	return "level=WARN msg=" + cacheReachWideMsg + " reach=" + strconv.Quote(reach) + "\n"
+	return "level=WARN msg=cache.folder.reach_wide reach=" + strconv.Quote(reach) + "\n"
 }
 
 // recordsAfterTime drops each text record's time field, so a test compares
@@ -325,8 +327,9 @@ func recordsAfterTime(t *testing.T, logs string) []string {
 // folders: exactly one record carrying the reach filesafe reports, none when
 // filesafe reports the owner alone, and never a path. The expectation comes
 // from filesafe because an access-control list the test filesystem passes on
-// can make even a 0700 folder reachable; a 0770 folder always is. Not
-// parallel: it reads the default logger.
+// can make even a 0700 folder reachable. The test needs a filesystem where a
+// 0770 folder is reachable by others. Not parallel: it reads the default
+// logger.
 func TestVerifyDirWarnsAsFilesafeReportsTheFolder(t *testing.T) {
 	for _, mode := range []os.FileMode{0o700, 0o770} {
 		t.Run(mode.String(), func(t *testing.T) {
@@ -365,13 +368,22 @@ func TestWarnCacheReachLogsEveryReach(t *testing.T) {
 		reach *filesafe.Reach
 		want  []string
 	}{
-		{"owner only", nil, nil},
-		{"owning group", &filesafe.Reach{Kind: filesafe.ReachDir, Principals: filesafe.PrincipalOwningGroup},
-			[]string{reachWarning("directory reachable by owning group")}},
-		{"unproven, nothing observed", &filesafe.Reach{Kind: filesafe.ReachUnproven},
-			[]string{reachWarning("reach unproven")}},
-		{"unproven, everyone observed", &filesafe.Reach{Kind: filesafe.ReachUnproven, Principals: filesafe.PrincipalEveryone},
-			[]string{reachWarning("reach unproven; observed everyone")}},
+		{name: "owner only"},
+		{
+			name:  "owning group",
+			reach: &filesafe.Reach{Kind: filesafe.ReachDir, Principals: filesafe.PrincipalOwningGroup},
+			want:  []string{reachWarning("directory reachable by owning group")},
+		},
+		{
+			name:  "unproven, nothing observed",
+			reach: &filesafe.Reach{Kind: filesafe.ReachUnproven},
+			want:  []string{reachWarning("reach unproven")},
+		},
+		{
+			name:  "unproven, everyone observed",
+			reach: &filesafe.Reach{Kind: filesafe.ReachUnproven, Principals: filesafe.PrincipalEveryone},
+			want:  []string{reachWarning("reach unproven; observed everyone")},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -889,25 +901,29 @@ func TestProperty_LoadConfigValidActions(t *testing.T) {
 
 // TestVerifyDirWithProbeStartsNoProbeUnderACancelledContext pins that a
 // cancelled start runs no filesystem check and reports a cancellation, not a
-// timeout.
+// timeout. synctest.Wait lets any probe goroutine that was started run before
+// the check.
 func TestVerifyDirWithProbeStartsNoProbeUnderACancelledContext(t *testing.T) {
 	t.Parallel()
-	var ran atomic.Bool
-	probe := func(context.Context, string) (*filesafe.Reach, error) {
-		ran.Store(true)
-		return nil, nil
-	}
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		var ran atomic.Bool
+		probe := func(context.Context, string) (*filesafe.Reach, error) {
+			ran.Store(true)
+			return nil, nil
+		}
 
-	// Deliberately pre-cancelled (not t.Context()) to drive the cancel arm.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, err := verifyDirWithProbe(ctx, t.TempDir(), 5*time.Second, probe)
-	if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("verifyDirWithProbe with a cancelled context: error = %v, want context.Canceled only", err)
-	}
-	if ran.Load() {
-		t.Error("verifyDirWithProbe ran the probe under a cancelled context")
-	}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := verifyDirWithProbe(ctx, dir, 5*time.Second, probe)
+		synctest.Wait()
+		if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("verifyDirWithProbe with a cancelled context: error = %v, want context.Canceled only", err)
+		}
+		if ran.Load() {
+			t.Error("verifyDirWithProbe ran the probe under a cancelled context")
+		}
+	})
 }
 
 func TestVerifyDirWithProbeBoundsHungProbeByTimeout(t *testing.T) {
