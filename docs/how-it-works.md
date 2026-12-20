@@ -32,7 +32,7 @@ With the built-in schedule, the container writes the time and the result of each
 
 - When the last scan finished less than one `SCAN_INTERVAL` ago, the startup scan is skipped, and the next scan comes one interval after the last one. A restart therefore neither adds a scan nor delays the next one.
 - A failed scan also counts as the scan for its interval. A restart does not repeat it, and the next scheduled scan is the retry. Repeating a failed scan of several hours on every restart would cost the same hours again.
-- With no record, or a record older than one interval, a scan is due at once.
+- With no record, or a record at least one interval old, a scan is due at once.
 
 Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. When the record did not survive, as on a new volume or a tmpfs, a scan is due at start. [The cache folder](configuration.md#the-cache-folder) shows each kind of mount.
 

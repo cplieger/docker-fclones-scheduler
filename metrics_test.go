@@ -413,11 +413,9 @@ func TestNextRunGauge(t *testing.T) {
 	}
 }
 
-// TestServe_bindRefusalNamesTheSetting pins the refusal of an address the
-// container cannot listen on: the record carries exactly setting
-// (METRICS_LISTEN_ADDR), outcome and error, and no refused value reaches the
-// returned error or the rendered record, the library's error included (rule
-// 10.2). An occupied port's refused value is the real address and its port.
+// TestServe_bindRefusalNamesTheSetting: no refused value reaches the returned
+// error or the rendered record, the library's error included (rule 10.2). An
+// occupied port's refused value is the real address and its port.
 func TestServe_bindRefusalNamesTheSetting(t *testing.T) {
 	const canary = "canary-9d1e-secret"
 	taken, err := net.Listen("tcp", "127.0.0.1:0")

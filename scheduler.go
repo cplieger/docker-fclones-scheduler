@@ -46,7 +46,7 @@ const logKeyOutcome = "outcome"
 func cleanStaleReports() {
 	lock, ok, lockErr := scheduler.TryLock(scanLockPath)
 	if lockErr != nil {
-		slog.Warn("cannot acquire scan lock for stale-report sweep, skipping; orphaned report temp files (if any) stay until a later start sweeps them",
+		slog.Warn("cannot acquire scan lock for stale-report sweep, skipping; orphaned report temp files (if any) may remain",
 			"path", scanLockPath, "error", lockErr)
 		return
 	}

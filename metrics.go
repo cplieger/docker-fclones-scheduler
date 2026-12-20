@@ -186,8 +186,7 @@ func (m *runMetrics) observe(rep *jobReport, ok bool, at time.Time) {
 // it until ctx ends; stop cancels the server and waits until it has shut down.
 // With openReady, ready opens once the bind succeeds, before serving starts, and
 // closes at the cancel that starts the drain. An empty METRICS_LISTEN_ADDR opens
-// no listener. A bind failure is returned unlogged: serve tells a refusal from
-// a stop.
+// no listener. A bind failure is returned unlogged.
 func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz http.Handler, ready *readiness, openReady bool) (stop func(), err error) {
 	// One context for the bind and the server, so a stop between them reads as
 	// the end of the run on both sides, never as a listener that failed.
