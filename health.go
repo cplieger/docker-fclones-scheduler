@@ -27,7 +27,7 @@ func probeLease() time.Duration {
 	if s.Mode != scheduler.ModeBuiltin {
 		return 0
 	}
-	timeout, ok, err := envx.DurationStrict("SCAN_TIMEOUT")
+	timeout, ok, err := envx.DurationStrict(envx.K("SCAN_TIMEOUT"))
 	if err != nil {
 		return 0
 	}
