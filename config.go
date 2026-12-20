@@ -140,7 +140,7 @@ const (
 // setupLogger installs a slog text handler that emits canonical logfmt
 // (`time=... level=... msg=... k=v`) to stderr.
 func setupLogger() {
-	raw := envx.String("LOG_LEVEL")
+	raw := envx.String(envx.K("LOG_LEVEL"))
 	level, recognized := slogx.ParseLevel(raw, slog.LevelInfo)
 	slogx.Setup(slogx.Options{Level: level})
 	if !recognized {
@@ -160,12 +160,18 @@ const envFclonesArgs = "FCLONES_ARGS"
 // reaches the log.
 var errInvalidScanTimeout = errors.New("invalid SCAN_TIMEOUT: want zero (no timeout) or a positive Go duration such as 12h")
 
+// scanTimeoutKey is read at start and by the built-in health probe.
+var scanTimeoutKey = envx.K("SCAN_TIMEOUT")
+
+// allowUnsafeArgsKey switches the argument guardrails off.
+var allowUnsafeArgsKey = envx.K("ALLOW_UNSAFE_ARGS")
+
 // loadScanTimeout reads SCAN_TIMEOUT via envx.DurationStrict, defaulting to
 // defaultScanTimeout when unset. Zero disables the per-phase deadline. A
 // negative value is rejected as a likely typo rather than silently bricking
 // the container with an already-expired context.
 func loadScanTimeout() (time.Duration, error) {
-	scanTimeout, ok, err := envx.DurationStrict("SCAN_TIMEOUT")
+	scanTimeout, ok, err := envx.DurationStrict(scanTimeoutKey)
 	if err != nil {
 		slog.Error("invalid SCAN_TIMEOUT", logKeyOutcome, "config_error", "error", errInvalidScanTimeout)
 		return 0, errInvalidScanTimeout
@@ -181,16 +187,16 @@ func loadScanTimeout() (time.Duration, error) {
 }
 
 func loadConfig() (config, error) {
-	actionStr := cmp.Or(envx.String("FCLONES_ACTION"), string(actionGroup))
+	actionStr := cmp.Or(envx.String(envx.K("FCLONES_ACTION")), string(actionGroup))
 	parsedAction, parseErr := parseAction(actionStr)
 	if parseErr != nil {
 		slog.Error("invalid FCLONES_ACTION", "want", "group, remove, link or dedupe", logKeyOutcome, "config_error")
 		return config{}, parseErr
 	}
 
-	scanPaths := cmp.Or(envx.String("FCLONES_SCAN_PATHS"), scanDir)
-	argsStr := envx.String(envFclonesArgs)
-	actionArgs := envx.String("FCLONES_ACTION_ARGS")
+	scanPaths := cmp.Or(envx.String(envx.K("FCLONES_SCAN_PATHS")), scanDir)
+	argsStr := envx.String(envx.K(envFclonesArgs))
+	actionArgs := envx.String(envx.K("FCLONES_ACTION_ARGS"))
 	if err := validateArgEnvs(argsStr, actionArgs, scanPaths, parsedAction); err != nil {
 		return config{}, err
 	}
@@ -320,10 +326,10 @@ func validateArgEnvs(argsStr, actionArgs, scanPaths string, a action) error {
 	// ALLOW_UNSAFE_ARGS accepts only the exact spelling "true"
 	// (case-insensitive), not envx.Bool's tolerant 1/yes/on set, since it
 	// disables command-injection guardrails.
-	unsafeAllowed := strings.EqualFold(cmp.Or(envx.String("ALLOW_UNSAFE_ARGS"), "false"), "true")
+	unsafeAllowed := strings.EqualFold(cmp.Or(envx.String(allowUnsafeArgsKey), "false"), "true")
 	if unsafeAllowed {
 		slog.Warn("unsafe flags allowed, command injection guardrails disabled",
-			"env", "ALLOW_UNSAFE_ARGS")
+			"env", allowUnsafeArgsKey.String())
 	}
 	for _, p := range []struct{ raw, env string }{
 		{argsStr, envFclonesArgs},
