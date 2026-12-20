@@ -241,8 +241,7 @@ func (d *daemon) run(ctx context.Context, trig string, _ struct{}) trigger.Resul
 // daemon's own scheduled runs, records the /cache stamp. markerAction decides
 // which cancelled runs reach them; a cross-container lock skip reaches
 // neither. A stamp write failure never affects the run: an absent record
-// reads as due, costing at most one extra startup scan after the next
-// recreate.
+// reads as due, costing at most one extra startup scan at the next start.
 func (d *daemon) recordOutcome(ctxErr error, rep *jobReport) {
 	completed, healthy := d.reporter.report(ctxErr, rep)
 	if !completed {

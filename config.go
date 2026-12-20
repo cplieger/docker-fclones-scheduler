@@ -119,9 +119,8 @@ const (
 	lockFile = cacheDir + "/.fclones.lock"
 
 	// stampFile records when the last scheduled scan completed and whether it
-	// succeeded. It lives on /cache so it survives a container recreate,
-	// letting built-in mode skip the startup scan when a recent scan already
-	// answered it; on a non-persistent /cache it degrades to always firing.
+	// succeeded. Built-in mode skips the startup scan while a recent record
+	// survives on /cache.
 	stampFile = cacheDir + "/.docker-fclones-scheduler-last-run"
 
 	// completedStampFile records every completed run of any trigger, so the
@@ -527,11 +526,8 @@ func verifyDir(ctx context.Context, dir string, timeout time.Duration) error {
 	return nil
 }
 
-// warnCacheReach logs one warning when principals besides the cache folder's
-// owner can reach it, or when filesafe could not show who can, rendering the
-// reach as filesafe words it and never the path. Who may reach the folder is
-// the operator's call, set by the host folder's mode and access list, so the
-// start goes on.
+// warnCacheReach warns and never refuses: who besides its owner may reach the
+// cache folder is the operator's call.
 func warnCacheReach(reach *filesafe.Reach) {
 	if reach != nil {
 		slog.Warn(cacheReachWideMsg, "reach", reach.String())

@@ -413,12 +413,10 @@ func TestNextRunGauge(t *testing.T) {
 	}
 }
 
-// TestServeOps_bindRefusalNamesTheSetting pins the refusal of an address the
-// container cannot listen on: the record carries exactly setting
-// (METRICS_LISTEN_ADDR), outcome and error, and no refused value reaches the
-// returned error or the rendered record, the library's error included (rule
-// 10.2). An occupied port's refused value is the real address and its port.
-func TestServeOps_bindRefusalNamesTheSetting(t *testing.T) {
+// TestServe_bindRefusalNamesTheSetting: no refused value reaches the returned
+// error or the rendered record, the library's error included (rule 10.2). An
+// occupied port's refused value is the real address and its port.
+func TestServe_bindRefusalNamesTheSetting(t *testing.T) {
 	const canary = "canary-9d1e-secret"
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -439,19 +437,17 @@ func TestServeOps_bindRefusalNamesTheSetting(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			useTempPaths(t)
 			rec := capture.Default(t)
-			st := health.NewStatus()
-			cfg := &config{Action: actionLink, MetricsListenAddr: tt.addr}
-			reg, _ := newReporter(cfg, st)
+			cfg := &config{Mode: modeOnce, Action: actionLink, MetricsListenAddr: tt.addr}
 
-			stop, err := serveOps(t.Context(), cfg, reg, newHealthz(st, cfg), &readiness{}, false)
+			err := serve(t.Context(), cfg, health.NewStatus(), &readiness{})
 			if err == nil {
-				stop()
-				t.Fatalf("serveOps(%q) = nil error, want a refusal", tt.addr)
+				t.Fatalf("serve(%q) = nil error, want a refusal", tt.addr)
 			}
 			for _, v := range tt.refused {
 				if strings.Contains(err.Error(), v) {
-					t.Errorf("serveOps error %q carries the refused value %q", err, v)
+					t.Errorf("serve error %q carries the refused value %q", err, v)
 				}
 			}
 			const msg = "cannot start the ops listener; refusing to start"

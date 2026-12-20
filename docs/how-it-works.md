@@ -12,7 +12,7 @@ A lock file at `/cache/.fclones.lock` also guards the fclones cache against a sc
 
 ## A run has two phases
 
-Each run first scans with `fclones group`, using `FCLONES_SCAN_PATHS` and `FCLONES_ARGS`. The container adds `--cache`, so fclones keeps its file hashes on `/cache` between runs, and `-f json`, so the report is machine-readable. The report goes to a temporary file on `/cache`, and leftover report files from an interrupted run are removed at the next start.
+Each run first scans with `fclones group`, using `FCLONES_SCAN_PATHS` and `FCLONES_ARGS`. The container adds `--cache`, so fclones keeps its file hashes on `/cache` between runs, and `-f json`, so the report is machine-readable. The report goes to a temporary file on `/cache`, and the next start tries to remove the report files an interrupted run left, once the `/cache` check passes and it holds the scan lock.
 
 fclones does not treat hard links of one file as duplicates, and it ignores symbolic links to files unless `FCLONES_ARGS` asks for them. So the next scan does not report the copies a `link` run replaced as duplicates again. A scan also walks into other filesystems mounted under a scan path, unless `FCLONES_ARGS` has `--one-fs`.
 
@@ -32,9 +32,9 @@ With the built-in schedule, the container writes the time and the result of each
 
 - When the last scan finished less than one `SCAN_INTERVAL` ago, the startup scan is skipped, and the next scan comes one interval after the last one. A restart therefore neither adds a scan nor delays the next one.
 - A failed scan also counts as the scan for its interval. A restart does not repeat it, and the next scheduled scan is the retry. Repeating a failed scan of several hours on every restart would cost the same hours again.
-- With no record, or a record older than one interval, the container scans at once.
+- With no record, or a record at least one interval old, a scan is due at once.
 
-Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. Without a persistent `/cache` volume the record is lost on every recreate, and every start runs a scan. [The cache folder](configuration.md#the-cache-folder) shows each kind of mount.
+Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. When the record did not survive, as on a new volume or a tmpfs, a scan is due at start. [The cache folder](configuration.md#the-cache-folder) shows each kind of mount.
 
 ## Health
 
@@ -45,7 +45,7 @@ The main process keeps its health verdict in memory. It writes a copy to the hea
 - A `link`, `remove` or `dedupe` action finds duplicates and processes none of them.
 - The report cannot be read.
 
-A failed check of `/cache` at start stops the container instead: the folder is missing, is not a folder, belongs to another user, or is full or read-only. With a restart policy such as `unless-stopped`, the container then restarts in a loop until the folder is fixed, as [The cache folder](configuration.md#the-cache-folder) shows. A stop signal during that check is a shutdown, not a failed check.
+A failed check of `/cache` at start stops the container instead: the folder is missing, is not a folder, belongs to another user, or is full or read-only. With a restart policy such as `unless-stopped`, the container then restarts in a loop until the folder is fixed, as [The cache folder](configuration.md#the-cache-folder) shows. A stop signal during that check, or later but before the first run, is a shutdown, not a failed check.
 
 It turns healthy again on the next successful scan, with no restart. A scan interrupted by a stop signal, unless its process group survived the SIGKILL, and a scan skipped because another container held the lock, leave the health state as the last real run set it. During shutdown the container reports unhealthy.
 

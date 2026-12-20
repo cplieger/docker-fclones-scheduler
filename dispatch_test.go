@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/slogx/capture"
 )
 
@@ -54,13 +57,10 @@ func TestDispatch_unknownSubcommandOmitsOperand(t *testing.T) {
 }
 
 // TestDispatch_stopDuringTheCacheCheckFollowsTheModesStopRule pins that the
-// daemon catches its stop signal before the start-up checks. A SIGTERM while
-// the cache check runs ends the start as a shutdown: the long-running modes
-// exit 0 with an INFO line, the one-scan mode exits 1 with a WARN, and none
-// reports a cache fault, even when the stopped check passes. The test holds
-// its own SIGTERM subscription until each probe has sent its signal, so a
-// signal the daemon does not catch fails the test on the timeout text
-// instead of killing the test binary.
+// daemon catches its stop signal before the cache check, and that a check the
+// stop ended is a shutdown by the mode's stop rule, never a cache fault. The
+// test's own SIGTERM subscription keeps a signal the daemon misses from
+// killing the test binary: the check then fails on its timeout instead.
 func TestDispatch_stopDuringTheCacheCheckFollowsTheModesStopRule(t *testing.T) {
 	guard := make(chan os.Signal, 1)
 	signal.Notify(guard, syscall.SIGTERM)
@@ -91,9 +91,6 @@ func TestDispatch_stopDuringTheCacheCheckFollowsTheModesStopRule(t *testing.T) {
 					return nil, err
 				}
 				<-ctx.Done()
-				if errors.Is(ctx.Err(), context.Canceled) {
-					return nil, nil
-				}
 				return nil, ctx.Err()
 			}
 
@@ -132,4 +129,89 @@ func TestDispatch_stopDuringTheCacheCheckFollowsTheModesStopRule(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule enters serve with
+// the context already ended, as a stop during the stale-report sweep leaves it.
+func TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule(t *testing.T) {
+	modes := []struct {
+		name  string
+		mode  runMode
+		level slog.Level
+		msg   string
+		want  error
+	}{
+		{"built-in schedule", modeBuiltin, slog.LevelInfo, "stopped during the start-up checks", nil},
+		{"outside scheduler", modeExternal, slog.LevelInfo, "stopped during the start-up checks", nil},
+		{"one scan", modeOnce, slog.LevelWarn, "run-once stopped before its scan; batch run failed", errStartStopped},
+	}
+	listeners := []struct {
+		name string
+		addr func(*testing.T) string
+	}{
+		{"no ops listener", func(*testing.T) string { return "" }},
+		{"ops listener", freeAddr},
+	}
+	for _, m := range modes {
+		for _, l := range listeners {
+			t.Run(m.name+", "+l.name, func(t *testing.T) {
+				useTempPaths(t)
+				rec := capture.Default(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				cfg := &config{Mode: m.mode, Interval: time.Hour, Action: actionGroup, MetricsListenAddr: l.addr(t)}
+
+				if err := serve(ctx, cfg, health.NewStatus(), &readiness{}); !errors.Is(err, m.want) {
+					t.Errorf("serve after a stop = %v, want %v", err, m.want)
+				}
+				if n := rec.CountLevel(m.level, m.msg); n != 1 {
+					t.Errorf("%s %q records = %d, want 1; records: %q", m.level, m.msg, n, rec.Messages())
+				}
+				if !rec.HasAttr(capture.Message(m.msg), logKeyOutcome, "shutdown") {
+					t.Errorf("%q record lacks %s=shutdown", m.msg, logKeyOutcome)
+				}
+				if rec.Contains("container started") || rec.CountLevel(slog.LevelError, "") != 0 {
+					t.Errorf("records = %q, want no run started and no error", rec.Messages())
+				}
+			})
+		}
+	}
+}
+
+// TestServe_aStopDuringTheBindIsAShutdown stops serve once it waits out an
+// occupied port in httpserver's bind retry, so only a stop check after the
+// bind passes it.
+func TestServe_aStopDuringTheBindIsAShutdown(t *testing.T) {
+	useTempPaths(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = taken.Close() })
+	synctest.Test(t, func(t *testing.T) {
+		rec := capture.Default(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		cfg := &config{Mode: modeBuiltin, Interval: time.Hour, Action: actionGroup, MetricsListenAddr: taken.Addr().String()}
+		done := make(chan error, 1)
+		go func() { done <- serve(ctx, cfg, health.NewStatus(), &readiness{}) }()
+
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("serve returned %v before the stop, want it waiting out the occupied port", err)
+		default:
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("serve stopped during the bind = %v, want nil", err)
+		}
+		const msg = "stopped during the start-up checks"
+		if n := rec.CountLevel(slog.LevelInfo, msg); n != 1 {
+			t.Errorf("INFO %q records = %d, want 1; records: %q", msg, n, rec.Messages())
+		}
+		if rec.CountLevel(slog.LevelError, "") != 0 {
+			t.Errorf("records = %q, want no error", rec.Messages())
+		}
+	})
 }
