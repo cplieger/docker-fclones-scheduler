@@ -27,6 +27,6 @@ rc=0
 out=$(timeout -k 5s 60s docker run --name "$C1" --network none -e SCAN_INTERVAL=off \
   --tmpfs /cache:size=8m,mode=1777 "$IMAGE" 2>&1) || rc=$?
 [ "$rc" = 1 ] || fail "a /cache that root owns ended the start with exit $rc, want 1: $out"
-grep -qE 'cache directory verification failed.*not owned by the expected uid' <<<"$out" ||
-  fail "the refused start did not log the cache owner refusal: $out"
+grep -qE 'cache directory verification failed.*not owned by the expected uid' <<<"$out" \
+  || fail "the refused start did not log the cache owner refusal: $out"
 printf 'docker-fclones-scheduler image smoke: ok (a /cache that root owns stopped the start with exit 1 and the owner refusal)\n'
