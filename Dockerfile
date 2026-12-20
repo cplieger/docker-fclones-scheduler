@@ -169,8 +169,8 @@ COPY --from=go-builder /out/usr/share/licenses /usr/share/licenses
 # --from=sbom-test (not the builder) so that stage's assertions gate the
 # shipped file.
 COPY --from=sbom-test /usr/src/fclones-scheduler.cdx.json /usr/share/sbom/fclones-scheduler.cdx.json
-# XDG_CACHE_HOME puts fclones' cache on the persistent /cache volume instead of
-# ephemeral container storage.
+# XDG_CACHE_HOME puts fclones' cache on the /cache mount instead of the
+# container's own storage.
 # HOME=/tmp gives any operator-chosen UID a writable home for tools that consult $HOME;
 # distroless ships /tmp world-writable (1777) so that succeeds for any UID.
 # The wrapper writes its fclones report to a temp file under /cache

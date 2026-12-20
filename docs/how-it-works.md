@@ -34,7 +34,7 @@ With the built-in schedule, the container writes the time and the result of each
 - A failed scan also counts as the scan for its interval. A restart does not repeat it, and the next scheduled scan is the retry. Repeating a failed scan of several hours on every restart would cost the same hours again.
 - With no record, or a record older than one interval, the container scans at once.
 
-Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. Without a persistent `/cache` volume the record is lost on every recreate, and every start runs a scan.
+Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. Without a persistent `/cache` volume the record is lost on every recreate, and every start runs a scan. [The cache folder](configuration.md#the-cache-folder) shows each kind of mount.
 
 ## Health
 
@@ -45,7 +45,7 @@ The main process keeps its health verdict in memory. It writes a copy to the hea
 - A `link`, `remove` or `dedupe` action finds duplicates and processes none of them.
 - The report cannot be read.
 
-A failed check of `/cache` at start stops the container instead: the folder is missing, is not a folder, belongs to another user, or is full or read-only. With a restart policy such as `unless-stopped`, the container then restarts in a loop until the folder is fixed.
+A failed check of `/cache` at start stops the container instead: the folder is missing, is not a folder, belongs to another user, or is full or read-only. With a restart policy such as `unless-stopped`, the container then restarts in a loop until the folder is fixed, as [The cache folder](configuration.md#the-cache-folder) shows. A stop signal during that check is a shutdown, not a failed check.
 
 It turns healthy again on the next successful scan, with no restart. A scan interrupted by a stop signal, unless its process group survived the SIGKILL, and a scan skipped because another container held the lock, leave the health state as the last real run set it. During shutdown the container reports unhealthy.
 
