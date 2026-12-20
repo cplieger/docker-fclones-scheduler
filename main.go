@@ -111,10 +111,11 @@ func newReporter(cfg *config, st *health.Status) (*measure.Registry, *reporter) 
 
 // serve binds the metrics listener, then dispatches on the configured mode.
 // The bind comes before any run, so a bad METRICS_LISTEN_ADDR stops the
-// container at once instead of leaving it scanning with no page. The bind is
-// the last start-up step: a stop signal that landed by its end starts no run.
-// ready is /readyz: run-once opens it with the ops listener and closes it as
-// the run ends, the daemon modes open it once the trigger socket is bound.
+// container at once instead of leaving it scanning with no page, and it is
+// the last step before the mode runs: a stop signal that landed by its end
+// starts no run. ready is /readyz: run-once opens it with the ops listener
+// and closes it as the run ends, the daemon modes open it once the trigger
+// socket is bound.
 func serve(ctx context.Context, cfg *config, st *health.Status, ready *readiness) error {
 	reg, rep := newReporter(cfg, st)
 	stopOps, err := serveOps(ctx, cfg, reg, newHealthz(st, cfg), ready, cfg.Mode == modeOnce)
@@ -125,6 +126,8 @@ func serve(ctx context.Context, cfg *config, st *health.Status, ready *readiness
 		return startStopped(cfg.Mode)
 	}
 	if err != nil {
+		slog.Error("cannot start the ops listener; refusing to start",
+			"setting", "METRICS_LISTEN_ADDR", logKeyOutcome, "config_error", "error", err)
 		return err
 	}
 

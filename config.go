@@ -526,11 +526,9 @@ func verifyDir(ctx context.Context, dir string, timeout time.Duration) error {
 	return nil
 }
 
-// warnCacheReach logs one warning when principals besides the cache folder's
-// owner can reach it, or when filesafe could not show who can, rendering the
-// reach as filesafe words it and never the path. Who may reach the folder is
-// the operator's call, set by the host folder's mode and access list, so the
-// start goes on.
+// warnCacheReach logs one warning when others can reach the cache folder or
+// filesafe could not show who can, never naming the path. It refuses
+// nothing: who may reach the folder is the operator's call.
 func warnCacheReach(reach *filesafe.Reach) {
 	if reach != nil {
 		slog.Warn(cacheReachWideMsg, "reach", reach.String())

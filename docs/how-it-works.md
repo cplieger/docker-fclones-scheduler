@@ -12,7 +12,7 @@ A lock file at `/cache/.fclones.lock` also guards the fclones cache against a sc
 
 ## A run has two phases
 
-Each run first scans with `fclones group`, using `FCLONES_SCAN_PATHS` and `FCLONES_ARGS`. The container adds `--cache`, so fclones keeps its file hashes on `/cache` between runs, and `-f json`, so the report is machine-readable. The report goes to a temporary file on `/cache`, and the next start removes the report files an interrupted run left, once the `/cache` check passes and while no other scan holds the scan lock.
+Each run first scans with `fclones group`, using `FCLONES_SCAN_PATHS` and `FCLONES_ARGS`. The container adds `--cache`, so fclones keeps its file hashes on `/cache` between runs, and `-f json`, so the report is machine-readable. The report goes to a temporary file on `/cache`, and the next start tries to remove the report files an interrupted run left, once the `/cache` check passes and it holds the scan lock.
 
 fclones does not treat hard links of one file as duplicates, and it ignores symbolic links to files unless `FCLONES_ARGS` asks for them. So the next scan does not report the copies a `link` run replaced as duplicates again. A scan also walks into other filesystems mounted under a scan path, unless `FCLONES_ARGS` has `--one-fs`.
 
@@ -32,9 +32,9 @@ With the built-in schedule, the container writes the time and the result of each
 
 - When the last scan finished less than one `SCAN_INTERVAL` ago, the startup scan is skipped, and the next scan comes one interval after the last one. A restart therefore neither adds a scan nor delays the next one.
 - A failed scan also counts as the scan for its interval. A restart does not repeat it, and the next scheduled scan is the retry. Repeating a failed scan of several hours on every restart would cost the same hours again.
-- With no record, or a record older than one interval, the container scans at once.
+- With no record, or a record older than one interval, a scan is due at once.
 
-Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. When the record did not survive, as on a new volume or a tmpfs, the built-in schedule scans at start. [The cache folder](configuration.md#the-cache-folder) shows each kind of mount.
+Only scheduled scans write the record. Scans started with `wrapper scan` and the one-scan mode leave it alone. When the record did not survive, as on a new volume or a tmpfs, a scan is due at start. [The cache folder](configuration.md#the-cache-folder) shows each kind of mount.
 
 ## Health
 

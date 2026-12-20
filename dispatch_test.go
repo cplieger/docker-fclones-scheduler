@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -129,10 +130,10 @@ func TestDispatch_stopDuringTheCacheCheckFollowsTheModesStopRule(t *testing.T) {
 	}
 }
 
-// TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule pins serve's stop
-// check after the ops bind: a stop that landed by then, during the
-// stale-report sweep or the bind, starts no run and ends the start by the
-// mode's stop rule, and a bind the stop interrupted logs no refusal.
+// TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule pins that a stop
+// that landed before serve, as one during the stale-report sweep does, starts
+// no run and ends the start by the mode's stop rule, with or without the ops
+// listener, whose refused bind logs no refusal.
 func TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule(t *testing.T) {
 	modes := []struct {
 		name  string
@@ -175,5 +176,33 @@ func TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestServe_aStopDuringTheBindIsAShutdown pins where serve checks the stop: a
+// stop that lands while the bind waits out an occupied port is a shutdown by
+// the mode's stop rule, never the listener refusal.
+func TestServe_aStopDuringTheBindIsAShutdown(t *testing.T) {
+	useTempPaths(t)
+	rec := capture.Default(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = taken.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	time.AfterFunc(100*time.Millisecond, cancel)
+	cfg := &config{Mode: modeBuiltin, Interval: time.Hour, Action: actionGroup, MetricsListenAddr: taken.Addr().String()}
+
+	if err := serve(ctx, cfg, health.NewStatus(), &readiness{}); err != nil {
+		t.Errorf("serve stopped during the bind = %v, want nil", err)
+	}
+	const msg = "stopped during the start-up checks"
+	if n := rec.CountLevel(slog.LevelInfo, msg); n != 1 {
+		t.Errorf("INFO %q records = %d, want 1; records: %q", msg, n, rec.Messages())
+	}
+	if rec.CountLevel(slog.LevelError, "") != 0 {
+		t.Errorf("records = %q, want no error", rec.Messages())
 	}
 }

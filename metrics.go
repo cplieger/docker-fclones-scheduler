@@ -186,10 +186,12 @@ func (m *runMetrics) observe(rep *jobReport, ok bool, at time.Time) {
 // it until ctx ends; stop cancels the server and waits until it has shut down.
 // With openReady, ready opens once the bind succeeds, before serving starts, and
 // closes at the cancel that starts the drain. An empty METRICS_LISTEN_ADDR opens
-// no listener. A bind failure is logged once and returned so the container
-// refuses to start rather than run with no page; one the caller's stop signal
-// interrupted is a shutdown, returned unlogged.
+// no listener. A bind failure is returned unlogged: serve tells a refusal from
+// a stop.
 func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz http.Handler, ready *readiness, openReady bool) (stop func(), err error) {
+	// One context for the bind and the server, so a stop between them reads as
+	// the end of the run on both sides, never as a listener that failed.
+	ctx, cancel := context.WithCancel(ctx)
 	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
 		Metrics:    reg.Handler(),
 		Healthz:    healthz,
@@ -199,13 +201,9 @@ func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz h
 		HostPolicy: func() *httpserver.HostPolicy { return cfg.AllowedHosts },
 	})
 	if err != nil {
-		if ctx.Err() == nil {
-			slog.Error("cannot start the ops listener; refusing to start",
-				"setting", "METRICS_LISTEN_ADDR", logKeyOutcome, "config_error", "error", err)
-		}
+		cancel()
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(ctx)
 	if openReady {
 		ready.openUntil(ctx)
 	}

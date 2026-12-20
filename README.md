@@ -84,7 +84,7 @@ Settings are environment variables, read once at start, so recreate the containe
 | Mount | Description |
 | --- | --- |
 | `/scandir` | The folder to scan, matching `FCLONES_SCAN_PATHS`. `link`, `remove` and `dedupe` change files here, so the container's user must be able to write to it |
-| `/cache` | The fclones hash cache and the record of the last scan. The container exits at start when this folder is missing, is a symlink, belongs to another user or takes no write. When other users can reach it, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning at start, and the start goes on. [The cache folder](docs/configuration.md#the-cache-folder) shows how to give it for each kind of mount |
+| `/cache` | The fclones hash cache and the record of the last scan. The container exits at start when this folder is missing, is a symlink, belongs to another user or takes no write. When other users can reach it, or the container cannot tell who can, the check passes with one `cache.folder.reach_wide` warning at start. [The cache folder](docs/configuration.md#the-cache-folder) shows how to give it for each kind of mount |
 
 The image publishes no port. With `METRICS_LISTEN_ADDR` set, publish the port it names, such as `9469:9469`.
 
