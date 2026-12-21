@@ -179,9 +179,8 @@ func TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule(t *testing.T) {
 }
 
 // TestServe_aStopDuringTheBindIsAShutdown stops serve while it waits out an
-// occupied port in httpserver's bind retry: serve must end when the stop
-// lands, not when the retry window closes, and as a shutdown, so only a stop
-// check after the bind passes it.
+// occupied port in httpserver's bind retry: serve must return as a shutdown
+// when the stop lands, before the fake clock advances.
 func TestServe_aStopDuringTheBindIsAShutdown(t *testing.T) {
 	useTempPaths(t)
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
@@ -212,7 +211,8 @@ func TestServe_aStopDuringTheBindIsAShutdown(t *testing.T) {
 			}
 		default:
 			t.Error("serve did not end when the stop landed during the bind")
-			<-done // the retry window runs out on the fake clock, so the goroutine ends
+			_ = taken.Close() // frees the port, so a bind that ignores the stop ends too
+			<-done
 		}
 		const msg = "stopped during the start-up checks"
 		if n := rec.CountLevel(slog.LevelInfo, msg); n != 1 {
