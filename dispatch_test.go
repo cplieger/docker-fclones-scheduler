@@ -178,9 +178,9 @@ func TestServe_aStopBeforeTheFirstRunFollowsTheModesStopRule(t *testing.T) {
 	}
 }
 
-// TestServe_aStopDuringTheBindIsAShutdown stops serve once it waits out an
-// occupied port in httpserver's bind retry, so only a stop check after the
-// bind passes it.
+// TestServe_aStopDuringTheBindIsAShutdown stops serve while it waits out an
+// occupied port in httpserver's bind retry: serve must return as a shutdown
+// when the stop lands, before the fake clock advances.
 func TestServe_aStopDuringTheBindIsAShutdown(t *testing.T) {
 	useTempPaths(t)
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
@@ -203,8 +203,16 @@ func TestServe_aStopDuringTheBindIsAShutdown(t *testing.T) {
 		default:
 		}
 		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("serve stopped during the bind = %v, want nil", err)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serve stopped during the bind = %v, want nil", err)
+			}
+		default:
+			t.Error("serve did not end when the stop landed during the bind")
+			_ = taken.Close() // frees the port, so a bind that ignores the stop ends too
+			<-done
 		}
 		const msg = "stopped during the start-up checks"
 		if n := rec.CountLevel(slog.LevelInfo, msg); n != 1 {
