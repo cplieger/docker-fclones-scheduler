@@ -398,6 +398,47 @@ func TestRunSetsEverySeriesToItsRecord(t *testing.T) {
 	}
 }
 
+// TestObserveMovesTheLastResult pins that each run's result clears the one
+// before: every declared result reads 0 before the first run, and after each
+// run only its own reads 1.
+func TestObserveMovesTheLastResult(t *testing.T) {
+	start := time.Date(2026, 11, 12, 3, 0, 0, 0, time.UTC)
+	reg := measure.NewRegistry(metricsPrefix)
+	m := newRunMetrics(reg, &deadlineConfig, scheduler.RunRecord{}, false, start)
+	check := func(after string, current runResult) {
+		t.Helper()
+		if got := len(family(t, reg, "last_run_result").Samples); got != len(runResults) {
+			t.Errorf("%s: last_run_result serves %d series, want one per declared result (%d)", after, got, len(runResults))
+		}
+		for _, r := range runResults {
+			if got, want := gauge(t, reg, "last_run_result", string(r)), float64(flag(r == current)); got != want {
+				t.Errorf("%s: last_run_result{%s} = %v, want %v", after, r, got, want)
+			}
+		}
+	}
+	check("before the first run", "")
+	for i, result := range append(slices.Clone(runResults), resultSuccess) {
+		m.observe(&jobReport{ran: true, result: result}, result == resultSuccess, start.Add(time.Duration(i+1)*time.Hour))
+		check("after run "+strconv.Itoa(i+1)+" ("+string(result)+")", result)
+	}
+}
+
+// family returns one family of the registry by its name.
+func family(t *testing.T, reg *measure.Registry, name string) measure.Family {
+	t.Helper()
+	families, err := reg.Gather(t.Context())
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+	for _, f := range families {
+		if f.Name == metricsPrefix+"_"+name {
+			return f
+		}
+	}
+	t.Fatalf("no family %s", name)
+	return measure.Family{}
+}
+
 // TestNextRunGauge pins next_run_timestamp_seconds: 0 until the interval
 // scheduler reports a run, then the reported time in Unix seconds.
 func TestNextRunGauge(t *testing.T) {

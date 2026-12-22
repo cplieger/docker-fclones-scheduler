@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/cplieger/go/scheduler/v3"
@@ -35,6 +36,18 @@ func TestClassifyExecOutcome(t *testing.T) {
 				t.Errorf("classifyExecOutcome(%v) = %v, want %v", tt.runErr, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestPhaseOutcomesAreRunResults pins that each outcome that ends a run names a
+// declared run result: scheduler.go converts one into the other by its name, and
+// recording an undeclared result panics.
+func TestPhaseOutcomesAreRunResults(t *testing.T) {
+	t.Parallel()
+	for _, o := range []phaseOutcome{outcomeTimeout, outcomeExecError} {
+		if r := runResult(o.String()); !slices.Contains(runResults, r) {
+			t.Errorf("phase outcome %v converts to run result %q, which runResults does not declare", o, r)
+		}
 	}
 }
 

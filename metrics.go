@@ -27,22 +27,16 @@ const (
 // keyResult names how a run ended, as a record field and a label.
 const keyResult = "result"
 
-// runResults and phases are the declared values of the result and phase
-// labels: recording a value missing from its list panics.
-var (
-	runResults = []runResult{
-		resultSuccess, resultExecError, resultTimeout, resultDecodeError,
-		resultActionNoOp, resultStartError, resultLockError,
-	}
-	phases = []string{phaseScan, phaseAction}
-)
+// phases are the declared values of the phase label: recording a value missing
+// from it panics.
+var phases = []string{phaseScan, phaseAction}
 
 // runMetrics are the series each completed run sets.
 type runMetrics struct {
 	runs              *measure.LabeledCounter
-	lastResult        *measure.LabeledGauge
+	lastResult        *measure.StateSet
 	phaseDuration     *measure.LabeledGauge
-	info              *measure.LabeledGauge
+	info              *measure.Info
 	lastOK            *measure.Gauge
 	lastRun           *measure.Gauge
 	lastSuccess       *measure.Gauge
@@ -72,14 +66,13 @@ func newRunMetrics(reg *measure.Registry, cfg *config, last scheduler.RunRecord,
 		runs: measure.NewLabeledCounter("runs_total",
 			"Completed runs by how they ended.", measure.UnitCount, []string{keyResult},
 			measure.WithValues(keyResult, results...)),
-		lastResult: measure.NewLabeledGauge("last_run_result",
-			"1 for how the last completed run ended, 0 for the other results.", measure.UnitNone, []string{keyResult},
-			measure.WithValues(keyResult, results...)),
+		lastResult: measure.NewStateSet("last_run_result",
+			"1 for how the last completed run ended, 0 for the other results.", []string{keyResult}, results),
 		phaseDuration: measure.NewLabeledGauge("phase_duration_seconds",
 			"How long the phase took the last time it ran.", measure.UnitSeconds, []string{"phase"},
 			measure.WithValues("phase", phases...)),
-		info: measure.NewLabeledGauge("info",
-			"Always 1; the labels name the scheduling mode and the configured action.", measure.UnitNone, []string{"mode", phaseAction}),
+		info: measure.NewInfo("info",
+			"Always 1; the labels name the scheduling mode and the configured action.", []string{"mode", phaseAction}),
 		lastOK: measure.NewGauge("last_run_ok",
 			"1 when the last completed run succeeded, else 0.", measure.UnitNone),
 		lastRun: measure.NewGauge("last_run_timestamp_seconds",
@@ -108,7 +101,7 @@ func newRunMetrics(reg *measure.Registry, cfg *config, last scheduler.RunRecord,
 		m.lastSuccess, m.groups, m.duplicateFiles, m.redundantBytes, m.summaryRecognized,
 		m.filesProcessed, m.reclaimedBytes, m.deadline, m.next)
 	m.summaryRecognized.Set(1)
-	m.info.Set(1, cfg.Mode.String(), cfg.Action.String())
+	m.info.Set(cfg.Mode.String(), cfg.Action.String())
 	lastSuccess := start
 	if known {
 		m.lastRun.Set(unixSeconds(last.Time))
@@ -138,23 +131,20 @@ func (m *runMetrics) setDeadline(lastSuccess time.Time) {
 // registerBuildInfo serves build_info at 1, labelled with the release this
 // process runs, for a query to join on.
 func registerBuildInfo(reg *measure.Registry) {
-	info := measure.NewLabeledGauge("build_info",
-		"Always 1; the version label is the release this process runs.", measure.UnitNone, []string{"version"})
+	info := measure.NewInfo("build_info",
+		"Always 1; the version label is the release this process runs.", []string{"version"})
 	reg.MustRegister(info)
-	info.Set(1, version)
+	info.Set(version)
 }
 
 func unixSeconds(t time.Time) float64 {
 	return float64(t.Unix())
 }
 
-// observe sets the series from one completed run, the values its run finished
-// record carries.
+// observe sets the series from one completed run.
 func (m *runMetrics) observe(rep *jobReport, ok bool, at time.Time) {
 	m.runs.Add(1, string(rep.result))
-	for _, r := range runResults {
-		m.lastResult.Set(float64(flag(r == rep.result)), string(r))
-	}
+	m.lastResult.Set(string(rep.result))
 	m.lastOK.Set(float64(flag(ok)))
 	m.lastRun.Set(unixSeconds(at))
 	if ok {

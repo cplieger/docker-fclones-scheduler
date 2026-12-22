@@ -28,6 +28,13 @@ const (
 	resultLockError   runResult = "lock_error"
 )
 
+// runResults lists the completed results above, the declared values of the
+// result label: recording a value missing from it panics.
+var runResults = []runResult{
+	resultSuccess, resultExecError, resultTimeout, resultDecodeError,
+	resultActionNoOp, resultStartError, resultLockError,
+}
+
 // scanTotals are the decoded report's duplicate totals.
 type scanTotals struct {
 	groups         int
