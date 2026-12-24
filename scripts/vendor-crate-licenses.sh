@@ -1,7 +1,8 @@
 #!/bin/sh
-# Commit the license text of every crate fclones links, so the image ships it under
-# /usr/share/licenses on amd64 too: that build takes upstream's prebuilt binary and so has
-# no cargo registry for the arm64 sibling scripts/collect-cargo-licenses.sh to walk.
+# Commit the license text of every crate fclones links, and of the Rust standard library
+# and musl, so the image ships it under /usr/share/licenses on amd64 too: that build takes
+# upstream's prebuilt binary and so has no cargo registry for the arm64 sibling
+# scripts/collect-cargo-licenses.sh to walk.
 # usage: vendor-crate-licenses.sh [--dockerfile FILE] [--out DIR], run from the repo root.
 # Re-run it on every fclones bump: a Renovate bump runs it in the same commit, and a hand
 # bump runs it and commits the result. The arm64 source build diffs what it collects
@@ -156,6 +157,22 @@ if [ -n "$missing" ]; then
   printf 'For each, fetch the license text from that repository at that version into %s/<crate>/ and record the URL and version in a SOURCE file beside it whose first line is "crate: <name> <version>". Never write a license text from memory; where upstream publishes none, say so in SOURCE and add no text.\n' "$OUT" >&2
   exit 1
 fi
+
+# The amd64 binary is static against the standard library and the musl of the rustc commit
+# it names.
+fetch "$work/fclones.tar.gz" "https://github.com/pkolaczk/fclones/releases/download/$version/fclones-${version#v}-linux-musl-x86_64.tar.gz"
+tar -xzf "$work/fclones.tar.gz" -C "$work"
+rustc=$(grep -a -o 'rustc/[0-9a-f]\{40\}' "$work/target/x86_64-unknown-linux-musl/release/fclones" | sort -u)
+rustc=${rustc#rustc/}
+mkdir "$stage/rust-std" "$stage/musl"
+for f in COPYRIGHT LICENSE-APACHE LICENSE-MIT; do
+  fetch "$stage/rust-std/$f" "https://raw.githubusercontent.com/rust-lang/rust/$rustc/$f"
+done
+fetch "$work/musl-toolchain.sh" "https://raw.githubusercontent.com/rust-lang/rust/$rustc/src/ci/docker/scripts/musl-toolchain.sh"
+musl=$(grep -o 'MUSL_VER=[0-9][0-9.]*' "$work/musl-toolchain.sh" | sort -u)
+musl=${musl#MUSL_VER=}
+fetch "$stage/musl/COPYRIGHT" "https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT?h=v$musl"
+printf 'musl %s\nrust-std %s\n' "$musl" "$rustc" >>"$stage/MANIFEST"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

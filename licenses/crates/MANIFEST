@@ -195,3 +195,5 @@ windows_x86_64_msvc 0.48.5
 windows_x86_64_msvc 0.52.6
 xattr 1.0.1
 xxhash-rust 0.8.7
+musl 1.2.3
+rust-std 129f3b9964af4d4a709d1383930ade12dfe7c081

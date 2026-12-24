@@ -37,7 +37,8 @@ ARG FCLONES_SHA256_AMD64=9eae0466e5b78871cf25822e503ee9efbfa28dc36cc167060c4a492
 ARG FCLONES_LICENSE_SHA256=fa876876689ee8c7ad01e3d332f53502bece80de772d4239dced8f3398014000
 COPY scripts/collect-cargo-licenses.sh /usr/local/bin/
 # The committed crate license set. amd64 ships it as-is (a prebuilt binary leaves no
-# crate sources to collect from); arm64 collects its own and diffs the two.
+# crate sources to collect from); arm64 collects its own and diffs the two. Both link
+# the Rust standard library and musl: arm64 takes the former's notices from its toolchain.
 COPY licenses/crates/ /licenses/crates/
 # SC2034 is a false positive here: hadolint's shellcheck does not read the
 # heredoc body below, which is the only consumer of $provenance (measured on
@@ -73,6 +74,10 @@ RUN VERSION="${FCLONES_REF#v}" && \
       mv target/aarch64-unknown-linux-musl/release/fclones /usr/local/bin/fclones && \
       install -D -m 644 LICENSE /out/usr/share/licenses/fclones/LICENSE && \
       sh /usr/local/bin/collect-cargo-licenses.sh --out /out/usr/share/licenses --fallback /licenses/crates && \
+      cp -R /licenses/crates/musl /out/usr/share/licenses/ && \
+      mkdir /out/usr/share/licenses/rust-std && \
+      rust_docs="$(rustc --print sysroot)/share/doc/rust" && \
+      cp -R "$rust_docs/COPYRIGHT-library.html" "$rust_docs/licenses" /out/usr/share/licenses/rust-std/ && \
       cut -d' ' -f1 /licenses/crates/MANIFEST | sort -u >/tmp/manifest-crates && \
       find /out/usr/share/licenses -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -vx fclones | sort -u >/tmp/collected-crates && \
       { diff -u /tmp/manifest-crates /tmp/collected-crates || { \
