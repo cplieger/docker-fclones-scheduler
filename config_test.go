@@ -425,10 +425,16 @@ func TestVerifyDirFailsWhenTheFirstWriteFails(t *testing.T) {
 		if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
 			t.Fatal(err)
 		}
+		soft := lim.Cur
 		lim.Cur = 0
 		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
 			t.Fatal(err)
 		}
+		// Lifted again after the test: a coverage build writes its counters at exit.
+		defer func() {
+			lim.Cur = soft
+			_ = syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim)
+		}()
 		err := verifyDir(t.Context(), t.TempDir(), 5*time.Second)
 		if err == nil || !strings.Contains(err.Error(), "write probe file") {
 			t.Fatalf("verifyDir on a directory that takes no data: error = %v, want the write probe file phase", err)
