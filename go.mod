@@ -3,16 +3,16 @@ module github.com/cplieger/docker-fclones-scheduler
 go 1.27.5
 
 require (
-	github.com/cplieger/go/apptest v1.0.0-dev.25
+	github.com/cplieger/go/apptest v1.0.0-dev.26
 	github.com/cplieger/go/envx/v3 v3.0.0-dev.23
 	github.com/cplieger/go/filesafe v1.3.0-dev.20
-	github.com/cplieger/go/health/v2 v2.1.0-dev.15
+	github.com/cplieger/go/health/v2 v2.1.0-dev.16
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.69
 	github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.7
 	github.com/cplieger/go/ownersock v1.1.0-dev.17
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.27
-	github.com/cplieger/go/slogx v1.2.0-dev.6
+	github.com/cplieger/go/slogx v1.2.0-dev.7
 	github.com/cplieger/go/textsafe v1.2.0-dev.3
 	pgregory.net/rapid v1.3.0
 )
