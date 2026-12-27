@@ -93,7 +93,7 @@ The `error` field of that line names the cause:
 
 ## Extra fclones options
 
-`FCLONES_ARGS` goes to the scan and `FCLONES_ACTION_ARGS` to the action, the `fclones link`, `remove` or `dedupe` step. Both take flags and their values only. Folders to scan belong in `FCLONES_SCAN_PATHS`. Each of these stops the container at start, and the error gives its position in the setting:
+`FCLONES_ARGS` goes to the scan and `FCLONES_ACTION_ARGS` to the action, the `fclones link`, `remove` or `dedupe` step. Both take flags and their values only, and both are checked at every start, also while `FCLONES_ACTION` is `group`. Folders to scan belong in `FCLONES_SCAN_PATHS`. Each of these stops the container at start, and the error gives its position in the setting:
 
 - A word that is not a flag or a flag's value. A word after a flag that takes no value, such as `--hidden`, counts as such a word. So does a word after a flag whose value is already joined with `=`.
 - `--`.
