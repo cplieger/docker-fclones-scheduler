@@ -477,6 +477,27 @@ func everyGroupLostAFile(report *parsing.Report) bool {
 	return true
 }
 
+// judgeNothingDone tells a run whose files have moved since the scan, which is a
+// good one, from an action that failed on every duplicate.
+func judgeNothingDone(log *slog.Logger, act action, summary parsing.ActionSummary, report *parsing.Report, duration time.Duration) (runResult, error) {
+	if everyGroupLostAFile(report) {
+		log.Info("files moved since the scan, nothing left to do", "action", act, "groups", report.TotalGroups)
+		return resultSuccess, nil
+	}
+	// fclones exits 0 after failing every operation it attempted, so
+	// nothing else can fail this run: without this the container reports
+	// healthy while reclaiming nothing on every pass.
+	log.Error("action reclaimed nothing; failing the run",
+		logKeyOutcome, "action_no_op",
+		"action", act,
+		logKeyDurationS, int(duration.Round(time.Second).Seconds()),
+		"files_deduped", summary.Files,
+		"bytes_reclaimed", summary.ReclaimedBytes,
+		"result", textsafe.Sanitize(summary.RawLine))
+	return resultActionNoOp, fmt.Errorf("%s action reclaimed nothing over the duplicates the scan found: %s",
+		act, textsafe.SanitizeSingleLine(summary.RawLine))
+}
+
 // runFclonesAction executes the post-scan action (remove, link, dedupe) on
 // the report file. It returns a nil error on success (including the
 // group-only case with no action to run, and shutdown mid-action) and a
@@ -551,25 +572,9 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, repor
 			"cap_bytes", streamCapBytes)
 	}
 
-	if actionAccomplishedNothing(summary) && everyGroupLostAFile(report) {
-		log.Info("files moved since the scan, nothing left to do",
-			"action", cfg.Action, "groups", report.TotalGroups)
-		return act, nil
-	}
 	if actionAccomplishedNothing(summary) {
-		// fclones exits 0 after failing every operation it attempted, so
-		// nothing else can fail this run: without this the container reports
-		// healthy while reclaiming nothing on every pass.
-		log.Error("action reclaimed nothing; failing the run",
-			logKeyOutcome, "action_no_op",
-			"action", cfg.Action,
-			logKeyDurationS, int(duration.Round(time.Second).Seconds()),
-			"files_deduped", summary.Files,
-			"bytes_reclaimed", summary.ReclaimedBytes,
-			"result", textsafe.Sanitize(summary.RawLine))
-		act.result = resultActionNoOp
-		return act, fmt.Errorf("%s action reclaimed nothing over the duplicates the scan found: %s",
-			cfg.Action, textsafe.SanitizeSingleLine(summary.RawLine))
+		act.result, err = judgeNothingDone(log, cfg.Action, summary, report, duration)
+		return act, err
 	}
 
 	attrs := []any{
