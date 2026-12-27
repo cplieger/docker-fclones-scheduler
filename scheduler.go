@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/cplieger/docker-fclones-scheduler/internal/args"
@@ -300,7 +302,7 @@ func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd sche
 		return rep.ended(resultSuccess, nil)
 	}
 
-	act, err := runFclonesAction(ctx, cfg, tmpPath, log, newCmd)
+	act, err := runFclonesAction(ctx, cfg, tmpPath, &report, log, newCmd)
 	rep.action = &act
 	return rep.ended(act.result, err)
 }
@@ -455,12 +457,32 @@ func actionAccomplishedNothing(summary parsing.ActionSummary) bool {
 	return summary.Matched && summary.Files == 0
 }
 
+// everyGroupLostAFile reports whether each group of the scan has a file that is
+// gone now. fclones v0.35.0 then leaves the whole group alone, so nothing was left
+// to do. Groups past the retained ones are not proven, and neither is a file that
+// cannot be looked at.
+func everyGroupLostAFile(report *parsing.Report) bool {
+	if report.TotalGroups == 0 || len(report.Groups) != report.TotalGroups {
+		return false
+	}
+	gone := func(path string) bool {
+		_, err := os.Lstat(path)
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	for _, g := range report.Groups {
+		if !gone(g.Keeper) && !slices.ContainsFunc(g.Duplicates, gone) {
+			return false
+		}
+	}
+	return true
+}
+
 // runFclonesAction executes the post-scan action (remove, link, dedupe) on
 // the report file. It returns a nil error on success (including the
 // group-only case with no action to run, and shutdown mid-action) and a
 // non-nil one when the action cannot start, times out, exits non-zero, or
 // completes having deduped nothing; act.result names which.
-func runFclonesAction(ctx context.Context, cfg *config, reportPath string, log *slog.Logger, newCmd scheduler.CommandRunner) (act actionRun, err error) {
+func runFclonesAction(ctx context.Context, cfg *config, reportPath string, report *parsing.Report, log *slog.Logger, newCmd scheduler.CommandRunner) (act actionRun, err error) {
 	act.result = resultSuccess
 	actionCmdArgs, err := buildActionArgs(cfg)
 	if err != nil {
@@ -529,6 +551,11 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, log *
 			"cap_bytes", streamCapBytes)
 	}
 
+	if actionAccomplishedNothing(summary) && everyGroupLostAFile(report) {
+		log.Info("files moved since the scan, nothing left to do",
+			"action", cfg.Action, "groups", report.TotalGroups)
+		return act, nil
+	}
 	if actionAccomplishedNothing(summary) {
 		// fclones exits 0 after failing every operation it attempted, so
 		// nothing else can fail this run: without this the container reports
