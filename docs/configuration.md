@@ -69,6 +69,20 @@ services:
       - "/path/to/media:/scandir"
 ```
 
+## Choosing an action
+
+`link`, `remove` and `dedupe` change files, and a backup in the scan is a duplicate like any other. After `link` it is the same file as the original, after `dedupe` both share their data on disk, and `remove` deletes one of the two. So keep backups out of the scan. Name the folder as the container sees it:
+
+```yaml
+FCLONES_ARGS: "--rf-over 1 --exclude '/scandir/backups/**'"
+```
+
+A folder name alone, such as `backups/**`, excludes nothing. You can also list only the other folders in `FCLONES_SCAN_PATHS`. Run with `FCLONES_ACTION: "group"` once more and check that no `duplicate file` line names the folder.
+
+An action starts with the next scan and runs again after every scan, on new copies too.
+
+Files that `link` has joined also share one owner and one set of permissions, those of the copy that was kept. They stay joined when you choose another action later. To find them, run `find <folder> -type f -links +1`. To make one a file of its own again, first take its folder out of the scan, then run `cp -p <file> <file>.new && mv <file>.new <file>`.
+
 ## The cache folder
 
 `/cache` holds the fclones hash cache, the records of the last scan and the report of the scan in progress. At start the container checks it: it must be an existing folder, not a symlink, that the container's user owns and can read, write and enter, and a test write must succeed. Otherwise the container stops with `cache directory verification failed`, and a restart policy such as `unless-stopped` restarts it in a loop. A stop signal before the first run is a shutdown, never this refusal. When other users can reach the folder, by its mode or its access list, or the container cannot tell who can, it logs one `cache.folder.reach_wide` warning, which does not stop the start.

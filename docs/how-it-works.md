@@ -41,7 +41,7 @@ Only scheduled scans write the record. Scans started with `wrapper scan` and the
 The main process keeps its health verdict in memory. It writes a copy to the health file `/dev/shm/docker-fclones-scheduler.healthy` each time the verdict is set, at start and after each run. The healthcheck runs `/app/wrapper health`, which reads that file. The container turns unhealthy when:
 
 - fclones exits non-zero, for example because a scan path is missing, permission is denied or the cache is corrupt.
-- The action phase fails, for example on a hardlink across filesystems.
+- The action phase fails, for example because it ran past `SCAN_TIMEOUT`.
 - A `link`, `remove` or `dedupe` action finds duplicates and processes none of them.
 - The report cannot be read.
 

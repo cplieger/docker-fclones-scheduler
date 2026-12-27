@@ -2,8 +2,6 @@
 
 [![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/docker-fclones-scheduler/badges/size.json)](https://github.com/cplieger/docker-fclones-scheduler/pkgs/container/docker-fclones-scheduler) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/docker-fclones-scheduler/pkgs/container/docker-fclones-scheduler) [![base: Distroless](https://img.shields.io/badge/base-Distroless_nonroot-4285F4?logo=google)](https://github.com/cplieger/docker-fclones-scheduler/blob/main/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/docker-fclones-scheduler/badges/mutation.json)](https://github.com/cplieger/docker-fclones-scheduler/issues?q=label%3Agremlins-tracker) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/docker-fclones-scheduler/releases)
 
-This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/cplieger/docker-fclones-scheduler/blob/main/README.md).
-
 <!-- hub-overview BEGIN -->
 docker-fclones-scheduler runs the [fclones](https://github.com/pkolaczk/fclones) duplicate finder on a schedule, in a rootless container. It reports the copies it finds and, when you choose so, replaces them with links or removes them. It has no web interface and writes its results to its log.
 
@@ -20,7 +18,7 @@ docker-fclones-scheduler gets back the disk space that duplicate files take, wit
 
 ## Who it is for
 
-docker-fclones-scheduler is built for a media library or a file share on an always-on Linux machine with Docker, where the same file can land in several folders. It checks every setting before the first scan and, by default, refuses fclones options that run commands. You need a folder the container's user can write to, and hardlinks need the copies on one filesystem, in one volume.
+docker-fclones-scheduler is built for a media library or a file share on an always-on Linux machine with Docker, where the same file can land in several folders. It checks every setting before the first scan and, by default, refuses fclones options that run commands. You need a folder the container's user can read, and can write to once you choose an action. Hardlinks need the copies on one filesystem, in one volume.
 
 Two other projects suit a different setup:
 
@@ -49,8 +47,8 @@ services:
       SCAN_INTERVAL: "1h"  # or 30m, 12h. "off" waits for an outside trigger and "0" scans once
       FCLONES_SCAN_PATHS: "/scandir"  # must match a volume target below
       FCLONES_ARGS: "--rf-over 1"  # report files that have more than one copy
-      # group only reports. link turns all copies into one file, so a change in place shows in all of them, backups too.
-      # dedupe keeps them apart, and remove deletes the extra ones. The README compares them.
+      # group only reports. link turns all copies into one file, so a change in place shows in all of them. dedupe keeps
+      # separate files that share their data on disk, and remove deletes all but one. Keep backups out of the scan for all three.
       FCLONES_ACTION: "group"
 
     volumes:
@@ -64,11 +62,11 @@ services:
 
 Run `docker logs fclones`. You should see a `scan complete` line with `groups=` and `duplicate_files=` counts, the duplicates, and the space you would get back. If you see `cache directory verification failed`, check the causes in [Troubleshooting](#troubleshooting).
 
-The example only reports and changes no file. An action changes every duplicate its scan finds, also those the log does not name: it names at most 500 pairs, from the first 100 groups. So first take folders that hold backups out of the scan, and keep a backup of the rest somewhere else. Then set `FCLONES_ACTION` to one of these and run `docker compose up -d` again:
+The example only reports and changes no file. An action changes every duplicate its scan finds, also those the log does not name: it names at most 500 pairs, from the first 100 groups. So first [take folders that hold backups out of the scan](docs/configuration.md#choosing-an-action). Then set `FCLONES_ACTION` to one of these and run `docker compose up -d` again:
 
-- `link` turns all copies into one file with several names. When a program changes that file in place, every name shows the change, so a copy you keep as a backup changes too. Use it for files nobody edits, such as downloaded videos. Copies that are linked stay linked when you choose another action later.
-- `dedupe` shares the space too, but each copy stays a file of its own, and an edit changes only that copy. It needs the copies on one filesystem with reflinks turned on, such as Btrfs, XFS or OpenZFS 2.2 or later.
-- `remove` deletes the extra copies.
+- `link` turns all copies into one file with several names. When a program changes that file in place, every name shows the change. Use it for files nobody edits, such as downloaded videos.
+- `dedupe` keeps separate files that share their data on disk, and an edit changes only that copy. It needs the copies on one filesystem with reflinks turned on, such as Btrfs, XFS or OpenZFS 2.3 or later.
+- `remove` deletes all copies but one. It keeps the file whose path sorts first, the one the log names `keeper`, so `/scandir/backup/x.jpg` stays and `/scandir/photos/x.jpg` goes.
 
 On Unraid, open the **Apps** tab, search for fclones-scheduler and click **Install**. The template runs the container as user 99 and group 100. If the container stops with `cache directory verification failed` and `not owned by the expected uid`, run `chown 99:100 /mnt/user/appdata/fclones-scheduler` in the Unraid terminal. That path is the template's default cache folder. A `cache.folder.reach_wide` warning whose `reach` reads `directory reachable by` names who else can enter the folder: remove that access, with `chmod 700` for its mode and `setfacl` for an access list. `reach unproven` means the container could not read who can.
 

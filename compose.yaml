@@ -13,8 +13,8 @@ services:
       SCAN_INTERVAL: "1h"  # or 30m, 12h. "off" waits for an outside trigger and "0" scans once
       FCLONES_SCAN_PATHS: "/scandir"  # must match a volume target below
       FCLONES_ARGS: "--rf-over 1"  # report files that have more than one copy
-      # group only reports. link turns all copies into one file, so a change in place shows in all of them, backups too.
-      # dedupe keeps them apart, and remove deletes the extra ones. The README compares them.
+      # group only reports. link turns all copies into one file, so a change in place shows in all of them. dedupe keeps
+      # separate files that share their data on disk, and remove deletes all but one. Keep backups out of the scan for all three.
       FCLONES_ACTION: "group"
 
     volumes:
