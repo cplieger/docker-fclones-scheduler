@@ -37,7 +37,7 @@ services:
     environment:
       SCAN_INTERVAL: "off"  # Ofelia starts each scan
       FCLONES_SCAN_PATHS: "/scandir"
-      FCLONES_ACTION: "link"
+      FCLONES_ACTION: "group"  # only reports, the README compares the other actions
     labels:
       ofelia.enabled: "true"
       ofelia.job-exec.fclones-scan.schedule: "@every 6h"
