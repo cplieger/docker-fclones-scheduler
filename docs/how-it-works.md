@@ -20,7 +20,7 @@ The container reads the report strictly. A report that is cut short, has no stat
 
 When the scan found duplicates and `FCLONES_ACTION` is not `group`, the second phase passes the same report to `fclones link`, `remove` or `dedupe` with `FCLONES_ACTION_ARGS`. The container then reads the action's summary line for the number of files processed and the space freed. When it does not recognize that line, it logs `possible fclones format drift`. fclones opens each duplicate for writing and only warns when that fails. So an action that found duplicates and processed none of them fails the run with `action reclaimed nothing`. For `dedupe`, fclones reports the space freed as an upper bound, and the `action complete` line then carries `reclaimed_estimated=true`.
 
-To replace a copy with a link, fclones first renames the copy to a temporary name in the same folder. That name is the copy's name, a dot and 24 random characters. It then creates the link and deletes the renamed copy. If creating the link fails, fclones renames the copy back. A run stopped between those steps can leave a copy under its temporary name, but its data is still on disk.
+To replace a copy with a link, fclones first renames the copy to a temporary name in the same folder. That name is the copy's name, a dot and 24 random characters. It then creates the link and deletes the renamed copy. All copies are then one file on disk with several names, and a change in place shows under every name. If creating the link fails, fclones renames the copy back. A run stopped between those steps can leave a copy under its temporary name, but its data is still on disk.
 
 When the run ends, the container hands its verdict to its health state, the metrics and the `run finished` record in one step, so the three always agree. [Monitoring and alerts](monitoring.md#the-run-finished-record) lists the record's fields.
 
@@ -41,7 +41,7 @@ Only scheduled scans write the record. Scans started with `wrapper scan` and the
 The main process keeps its health verdict in memory. It writes a copy to the health file `/dev/shm/docker-fclones-scheduler.healthy` each time the verdict is set, at start and after each run. The healthcheck runs `/app/wrapper health`, which reads that file. The container turns unhealthy when:
 
 - fclones exits non-zero, for example because a scan path is missing, permission is denied or the cache is corrupt.
-- The action phase fails, for example on a hardlink across filesystems.
+- The action phase fails, for example because it ran past `SCAN_TIMEOUT`.
 - A `link`, `remove` or `dedupe` action finds duplicates and processes none of them.
 - The report cannot be read.
 
