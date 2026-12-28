@@ -1,7 +1,7 @@
 # Example compose for docker-fclones-scheduler. See docs/configuration.md and docs/hardening.md for all configuration options and hardening.
 services:
   fclones:
-    image: ghcr.io/cplieger/docker-fclones-scheduler:latest
+    image: ghcr.io/cplieger/docker-fclones-scheduler:v3
     container_name: fclones
     restart: unless-stopped
     stop_grace_period: 30s  # a stop can wait up to 10 seconds for fclones to end

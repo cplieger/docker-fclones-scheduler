@@ -9,7 +9,7 @@ docker-fclones-scheduler runs the [fclones](https://github.com/pkolaczk/fclones)
 
 ## What it does
 
-docker-fclones-scheduler gets back the disk space that duplicate files take, with no cron job to write:
+docker-fclones-scheduler gets back the disk space that duplicate files take:
 
 - Scans your folders on the interval you set, 3 hours by default, or when your scheduler asks.
 - Only reports each extra copy by default. You can have it replace the copy with a hardlink or a copy-on-write clone, or delete it.
@@ -18,11 +18,11 @@ docker-fclones-scheduler gets back the disk space that duplicate files take, wit
 
 ## Who it is for
 
-docker-fclones-scheduler is built for a media library or a file share on an always-on Linux machine with Docker, where the same file can land in several folders. It checks every setting before the first scan and, by default, refuses fclones options that run commands. You need a folder the container's user can read, and can write to once you choose an action. Hardlinks need the copies on one filesystem, in one volume.
+docker-fclones-scheduler is built for a media library or a file share on an always-on Linux machine with Docker, where the same file can land in several folders. You need a folder the container's user can read, and can write to once you choose an action. Hardlinks need the copies on one filesystem, in one volume.
 
 Two other projects suit a different setup:
 
-- Consider [fclones-gui](https://github.com/pkolaczk/fclones-gui) if you want to pick in a desktop window which copies to remove, with the fclones author's interactive frontend.
+- Consider [fclones-gui](https://github.com/pkolaczk/fclones-gui), by the author of fclones, if you want to pick in a desktop window which copies to remove.
 - Consider [Krokiet](https://github.com/qarmin/czkawka) if you also want to find similar images, similar videos or music duplicates, in a desktop app.
 
 docker-fclones-scheduler is free software under the Apache-2.0 license.
@@ -35,7 +35,7 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/docker-
 ```yaml
 services:
   fclones:
-    image: ghcr.io/cplieger/docker-fclones-scheduler:latest
+    image: ghcr.io/cplieger/docker-fclones-scheduler:v3
     container_name: fclones
     restart: unless-stopped
     stop_grace_period: 30s  # a stop can wait up to 10 seconds for fclones to end
@@ -56,7 +56,7 @@ services:
       - "/opt/appdata/fclones:/cache"  # the container exits at start unless this folder exists, belongs to this user and takes writes
 ```
 
-1. Create the cache folder and give it to user 1000 with `sudo mkdir -p -m 700 /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones`. If `.env` sets `PUID` and `PGID`, use those numbers. The `-m 700` keeps a folder it creates to its owner; for a folder that already exists, run `sudo chmod 700 /opt/appdata/fclones`.
+1. Create the cache folder and give it to user 1000 with `sudo mkdir -p -m 700 /opt/appdata/fclones && sudo chown 1000:1000 /opt/appdata/fclones`. If `.env` sets `PUID` and `PGID`, use those numbers. The `-m 700` keeps a folder it creates to its owner. For a folder that already exists, run `sudo chmod 700 /opt/appdata/fclones`.
 2. Replace `/path/to/media` with the folder to deduplicate. For `link`, `remove` and `dedupe`, that same user must be able to write to it.
 3. Run `docker compose up -d`.
 
@@ -90,7 +90,7 @@ Settings are environment variables, read once at start, so recreate the containe
 | Mount | Description |
 | --- | --- |
 | `/scandir` | The folder to scan, matching `FCLONES_SCAN_PATHS`. `link`, `remove` and `dedupe` change files here, so the container's user must be able to write to it |
-| `/cache` | The fclones hash cache and the record of the last scan. The container exits at start when this folder is missing, is a symlink, belongs to another user or takes no write. When other users can reach it, or the container cannot tell who can, the container logs one `cache.folder.reach_wide` warning at start; the warning does not stop it. [The cache folder](docs/configuration.md#the-cache-folder) shows how to give it for each kind of mount |
+| `/cache` | The fclones hash cache and the record of the last scan. The container exits at start when this folder is missing, is a symlink, belongs to another user or takes no write. When other users can reach it, or the container cannot tell who can, the container logs one `cache.folder.reach_wide` warning at start and goes on. [The cache folder](docs/configuration.md#the-cache-folder) shows how to give it for each kind of mount |
 
 The image publishes no port. With `METRICS_LISTEN_ADDR` set, publish the port it names, such as `9469:9469`.
 

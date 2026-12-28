@@ -29,7 +29,7 @@ This example runs a scan every 6 hours with [Ofelia](https://github.com/mcuadros
 ```yaml
 services:
   fclones:
-    image: ghcr.io/cplieger/docker-fclones-scheduler:latest
+    image: ghcr.io/cplieger/docker-fclones-scheduler:v3
     container_name: fclones
     restart: unless-stopped
     stop_grace_period: 30s
