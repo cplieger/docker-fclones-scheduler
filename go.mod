@@ -12,7 +12,7 @@ require (
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.7
 	github.com/cplieger/go/ownersock v1.1.0-dev.19
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.31
-	github.com/cplieger/go/slogx v1.2.0-dev.7
+	github.com/cplieger/go/slogx v1.2.0-dev.8
 	github.com/cplieger/go/textsafe v1.2.0-dev.3
 	pgregory.net/rapid v1.3.0
 )
