@@ -11,7 +11,7 @@ require (
 	github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.7
 	github.com/cplieger/go/ownersock v1.1.0-dev.19
-	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.30
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.31
 	github.com/cplieger/go/slogx v1.2.0-dev.7
 	github.com/cplieger/go/textsafe v1.2.0-dev.3
 	pgregory.net/rapid v1.3.0
@@ -21,6 +21,7 @@ require (
 	github.com/VictoriaMetrics/metrics v1.45.1 // indirect
 	github.com/VictoriaMetrics/metricsql v0.87.6 // indirect
 	github.com/cplieger/go/errcode v1.0.0-dev.9 // indirect
+	github.com/cplieger/go/keyenc v1.4.0-dev.4 // indirect
 	github.com/cplieger/go/masked v1.1.0-dev.4 // indirect
 	github.com/cplieger/go/pathinside v1.2.0-dev.4 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.2 // indirect

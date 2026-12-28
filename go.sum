@@ -16,6 +16,8 @@ github.com/cplieger/go/httpserver/v3 v3.0.0-dev.71 h1:U8Geiu8WiuQsectgCp0IIlRfqT
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.71/go.mod h1:2MqbGX87r+2PLu6XhDgVtHxNb7Tc6zGsv7hvC+bYI3k=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2 h1:ZvhEXUx5Krf5ban0/vYnMhex5dJKiNK8EfVx9hhYM7o=
 github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2/go.mod h1:n1s8YSEI8PI4imucD6C67iizXrGt7F0cVOffUtVTG/Q=
+github.com/cplieger/go/keyenc v1.4.0-dev.4 h1:Wytfw/RLXEnLo5VZhiY2G7NVgeP4My58a4/54SCFzrA=
+github.com/cplieger/go/keyenc v1.4.0-dev.4/go.mod h1:F4G3o+fODH4nV5WoPqz33eXxQYN0DJhpRDQsuWRZL9E=
 github.com/cplieger/go/masked v1.1.0-dev.4 h1:WZAvOA2HD0WyY7D3tLzJNr1ZFFHhjMLuUDzCHqiQ/4I=
 github.com/cplieger/go/masked v1.1.0-dev.4/go.mod h1:N0eIef0pWyTxOuLGCA1z0aWB1XDMk7SFRePPF39R/eQ=
 github.com/cplieger/go/measure/v3 v3.0.0-dev.7 h1:RfMixd4yWEJDNUijVtHdhZvq2yB7PexVWJ21cq3mDiA=
@@ -26,8 +28,8 @@ github.com/cplieger/go/pathinside v1.2.0-dev.4 h1:2PNIZMkGcaJ7hr/98SaxsNTb5ZoRU6
 github.com/cplieger/go/pathinside v1.2.0-dev.4/go.mod h1:0AeBErC3Me8BEO7YqL+B1pwMUnhcmB2/PM1fWRz/6w0=
 github.com/cplieger/go/proxyrule v1.0.0-dev.2 h1:h/9S4zTd0X9ERPkByOPufWR06CjgQ3yUSBCT1+6WVmo=
 github.com/cplieger/go/proxyrule v1.0.0-dev.2/go.mod h1:BHQ0j9MNaAhnItOkWP0OHQ32pzjoQA7IjQuArTXwUVE=
-github.com/cplieger/go/scheduler/v3 v3.0.0-dev.30 h1:tbH2N7kb87tSyNxKKjsSf97LowInd3AJEXIg5mwakJo=
-github.com/cplieger/go/scheduler/v3 v3.0.0-dev.30/go.mod h1:cBXRxphR9CVlBEqZ3B9G8aSF7npxUXRpawuA6Sw3o+M=
+github.com/cplieger/go/scheduler/v3 v3.0.0-dev.31 h1:8RAYUeS1LwjQlEFojO5P3GQMuXxWHrvZF/0tQKkogTg=
+github.com/cplieger/go/scheduler/v3 v3.0.0-dev.31/go.mod h1:gIy844ZceYLk096FJGtTBMCU9WhCci0vhn9BdNmzPm4=
 github.com/cplieger/go/slogx v1.2.0-dev.7 h1:w1zRNhg0aFCCrTi/9+YGujxMupS5P2RheXF4PnObS9U=
 github.com/cplieger/go/slogx v1.2.0-dev.7/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.23 h1:N7h0FdKw+vYWE/PuvSCR9q/RD0GuM9JjrTMBN+WtbaQ=
