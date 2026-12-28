@@ -29,7 +29,7 @@ This example runs a scan every 6 hours with [Ofelia](https://github.com/mcuadros
 ```yaml
 services:
   fclones:
-    image: ghcr.io/cplieger/docker-fclones-scheduler:latest
+    image: ghcr.io/cplieger/docker-fclones-scheduler:v3
     container_name: fclones
     restart: unless-stopped
     stop_grace_period: 30s
@@ -170,9 +170,9 @@ services:
 
 The value is a `host:port` or `:port` address, read once at start. Empty, the default, opens no port. An address the container cannot listen on stops it at start with `cannot start the ops listener`. The page has no login, so keep the port on your network.
 
-`ALLOWED_HOSTS` limits the `Host` names the port serves. List the name your scraper uses, such as the compose service name `fclones` for the target `fclones:9469`, and the address an outside prober uses. A request whose `Host` is not listed gets `403` with the code `host_not_allowed`. A request made inside the container to `localhost`, `127.0.0.1` or its own address always passes, so unset, only those are served. A request through a published port comes from outside the container, even one to `127.0.0.1` on the Docker host, so its `Host` needs an entry too.
+The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as the compose service name `fclones` in `http://fclones:9469/metrics`, has to be listed in `ALLOWED_HOSTS`, and any other name gets `403` with the code `host_not_allowed`. This keeps a web page in your browser from reading the port through a name of its own.
 
-Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://fclones`, `10.0.0.0/8` or `*.lan`. The start log shows `ALLOWED_HOSTS entries dropped` with the entry's position, never its text. The other entries still apply.
+Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://fclones`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver: dropped the ops host entries no Host can match` with the entry's position, never its text. The other entries still apply.
 
 With `SCAN_INTERVAL=0` the page exists only while the one run lasts, so a scraper would see the container as down between runs. [Monitoring and alerts](monitoring.md#metrics) lists the series.
 

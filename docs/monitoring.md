@@ -15,7 +15,7 @@ This page covers what docker-fclones-scheduler reports, how to get alerts from i
 
 Set `METRICS_LISTEN_ADDR` to an address such as `:9469`, and publish that port. The container then serves Prometheus metrics at `/metrics`, a health check at `/healthz` and a readiness check at `/readyz` on it. Left unset, the image opens no port. The page has no login, so keep the port on your network.
 
-List the name your scraper uses, such as the compose service name `fclones` for the target `fclones:9469`, in `ALLOWED_HOSTS`. A request with any other `Host` gets `403` with the code `host_not_allowed`, as [The metrics page](configuration.md#the-metrics-page) explains.
+List the name your scraper uses, such as the compose service name `fclones` for the target `fclones:9469`, in `ALLOWED_HOSTS`. An IP address and `localhost` need no entry. Any other name gets `403` with the code `host_not_allowed`, as [The metrics page](configuration.md#the-metrics-page) explains.
 
 With `SCAN_INTERVAL=0` the container exits after its one run, so the page exists only while that run lasts and `FclonesDown` would fire between runs. Use `alerts/logql.yaml` in that mode.
 
@@ -85,7 +85,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `scan failed`, `action failed` | ERROR | `error`, `stderr`, action `stdout`, with `outcome=exec_error` |
 | `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, `stderr`, action `stdout`, with `outcome=timeout` |
 | `fclones report decode failed; failing the run` | ERROR | `error`, with `outcome=decode_error` |
-| `ALLOWED_HOSTS entries dropped` | WARN | `setting`, `positions`, counted from 1, of the entries no `Host` can match, and `want`, the form an entry takes |
+| `httpserver: dropped the ops host entries no Host can match; the Host check stays active` | WARN | `setting`, and `positions`, counted from 1, of the entries no `Host` can match |
 | `httpserver: host not allowed` | WARN | `host`, `reason`, `remote`, for a request whose `Host` `ALLOWED_HOSTS` does not list |
 | `http` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
@@ -147,8 +147,8 @@ The log rule, and the second metric arm, fire on silence. They cannot tell a stu
 | Loki only | `FclonesScanStalled` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** Without `METRICS_LISTEN_ADDR` the app opens no port, so watch Docker health, or set it and probe `/healthz`. Check `GET http://<host>:<port>/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only, without matching the body. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start.
+**Probing from outside.** Without `METRICS_LISTEN_ADDR` the app opens no port, so watch Docker health, or set it and probe `/healthz`. Check `GET http://<host>:<port>/healthz` and pass on status 200 only, without matching the body. When `<host>` is a name other than `localhost`, list it in `ALLOWED_HOSTS`. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start.
 
-In Kubernetes, point the `readinessProbe` at `httpGet` `/readyz` on the port, and set its `httpHeaders` `Host` to a name listed in `ALLOWED_HOSTS`, such as `fclones`. Without that header the kubelet sends the pod IP as `Host` and gets `403` with `host_not_allowed`. A liveness probe that must not follow a scan's result uses a `tcpSocket` probe on the port.
+In Kubernetes, point the `readinessProbe` at `httpGet` `/readyz` on the port. The kubelet calls the pod by its IP address, which needs no entry in `ALLOWED_HOSTS`. A liveness probe that must not follow a scan's result uses a `tcpSocket` probe on the port.
 
 **With an outside scheduler**, no deadline applies, because the container cannot know your schedule. Alert on your scheduler's own job result: `wrapper scan` exits non-zero when the scan fails. **With `SCAN_INTERVAL=0`**, the exit code is the result: 0 for a good run, non-zero for a failed, timed-out or interrupted run, or one skipped because another container held the scan lock. `METRICS_LISTEN_ADDR` still opens the port in this mode, but `/healthz`, `/readyz` and `/metrics` answer only while the one run lasts, so a prober or a scrape sees the container as down between runs.

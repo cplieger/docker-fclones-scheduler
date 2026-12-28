@@ -8,15 +8,14 @@
 package parsing
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"strconv"
 	"strings"
-
-	"github.com/cplieger/go/jsonx/v2"
 )
 
 // Report is a decoded fclones JSON scan report: the header's exact numeric
@@ -47,14 +46,6 @@ type ReportStats struct {
 	RedundantFileSize int64 `json:"redundant_file_size"`
 }
 
-// reportHeaderJSON mirrors the fclones ReportHeader fields the decoder
-// consumes. Stats is a pointer because upstream declares it
-// Option<FileStats>: null and absent are real wire states, and both are
-// decode errors here.
-type reportHeaderJSON struct {
-	Stats *ReportStats `json:"stats"`
-}
-
 // reportGroupJSON mirrors one fclones FileGroup entry. file_hash is
 // deliberately not consumed.
 type reportGroupJSON struct {
@@ -70,6 +61,10 @@ type DuplicateGroup struct {
 	Duplicates []string
 }
 
+// groupsJSON stands for the report's groups array, which readGroups reads. It
+// is true once the document held one.
+type groupsJSON bool
+
 // DecodeReport strictly decodes an fclones JSON report (`fclones group -f
 // json`) from r, streaming the groups so memory holds at most keepGroups
 // retained groups (non-positive keeps none) plus one; totals count them all.
@@ -79,98 +74,59 @@ type DuplicateGroup struct {
 // error; unknown fields pass. The keeper is files[0]. Wire shape verified
 // against fclones v0.35.0 (stable since 0.18): re-verify on every bump.
 func DecodeReport(r io.Reader, keepGroups int) (Report, error) {
-	d := jsonx.NewDecoder(r, 0)
-	rd := reportDecoder{keepGroups: keepGroups}
-
-	if err := d.Object(func(key string) error { return rd.field(d, key) }); err != nil {
-		if rd.fieldErr != nil {
-			return Report{}, rd.fieldErr // already carries its field context
-		}
-		return Report{}, fmt.Errorf("report: %w", err)
+	var report Report
+	groups := json.UnmarshalFromFunc(func(d *jsontext.Decoder, seen *groupsJSON) error {
+		*seen = true
+		return report.readGroups(d, keepGroups)
+	})
+	var doc struct {
+		Header *struct {
+			// A pointer because upstream declares it Option<FileStats>.
+			Stats *ReportStats `json:"stats"`
+		} `json:"header"`
+		Groups groupsJSON `json:"groups"`
 	}
-	if err := d.End(); err != nil {
+	if err := json.UnmarshalRead(r, &doc, json.WithUnmarshalers(groups)); err != nil {
 		return Report{}, fmt.Errorf("report: %w", err)
 	}
 
 	switch {
-	case rd.header == nil:
+	case doc.Header == nil:
 		return Report{}, errors.New("report: missing header")
-	case rd.header.Stats == nil:
+	case doc.Header.Stats == nil:
 		return Report{}, errors.New("report: header carries no stats (null or absent)")
-	case !rd.groupsSeen:
+	case !bool(doc.Groups):
 		return Report{}, errors.New("report: missing groups array")
-	case rd.header.Stats.GroupCount != rd.report.TotalGroups:
+	case doc.Header.Stats.GroupCount != report.TotalGroups:
 		return Report{}, fmt.Errorf("report: header stats claim %d groups but the document carries %d",
-			rd.header.Stats.GroupCount, rd.report.TotalGroups)
+			doc.Header.Stats.GroupCount, report.TotalGroups)
 	}
-
-	rd.report.Stats = *rd.header.Stats
-	return rd.report, nil
+	report.Stats = *doc.Header.Stats
+	return report, nil
 }
 
-// reportDecoder carries the mutable accounting for the top-level object
-// walk. fieldErr records a failure raised inside the field callback, so
-// DecodeReport can tell it apart from a structural error jsonx.Object
-// itself produced (only the latter needs the generic "report:" prefix; a
-// field error already carries its own context).
-type reportDecoder struct {
-	header     *reportHeaderJSON
-	fieldErr   error
-	report     Report
-	keepGroups int
-	groupsSeen bool
-}
-
-// field dispatches one top-level key: the header is decoded eagerly (it is
-// small), the groups array is streamed via decodeGroups, and unknown fields
-// are token-skipped without materializing so additive upstream changes do
-// not break the wrapper.
-func (rd *reportDecoder) field(d *jsonx.Decoder, key string) error {
-	switch key {
-	case "header":
-		rd.header = new(reportHeaderJSON)
-		if err := d.Decode(rd.header); err != nil {
-			return rd.fail(fmt.Errorf("report header: %w", err))
-		}
-	case "groups":
-		rd.groupsSeen = true
-		if err := decodeGroups(d, rd.keepGroups, &rd.report); err != nil {
-			return rd.fail(err)
-		}
-	default:
-		// Unknown top-level fields are tolerated: skip the value.
-		if err := d.Skip(); err != nil {
-			return rd.fail(fmt.Errorf("report field %q: %w", key, err))
-		}
+// readGroups reads the groups array one group at a time, retaining at most
+// keepGroups mapped groups while counting the whole document's totals.
+func (report *Report) readGroups(d *jsontext.Decoder, keepGroups int) error {
+	start, err := d.ReadToken()
+	if err != nil {
+		return err
 	}
-	return nil
-}
-
-// fail records err as the walk's field-level failure and returns it.
-func (rd *reportDecoder) fail(err error) error {
-	rd.fieldErr = err
-	return err
-}
-
-// decodeGroups streams the groups array, retaining at most keepGroups mapped
-// groups while counting full-document totals. Elements are decoded one at a
-// time, deliberately not via Decoder.Array, which would materialize every
-// element and defeat the bounded-memory retention this decoder exists for.
-func decodeGroups(d *jsonx.Decoder, keepGroups int, report *Report) error {
-	if err := openStrict(d, json.Delim('[')); err != nil {
-		return fmt.Errorf("report groups: %w", err)
+	if start.Kind() != '[' {
+		return fmt.Errorf("groups: unexpected %v", start.Kind())
 	}
-	for d.More() {
+	for d.PeekKind() != ']' {
 		var g reportGroupJSON
-		if err := d.Decode(&g); err != nil {
-			return fmt.Errorf("report group %d: %w", report.TotalGroups, err)
+		err = json.UnmarshalDecode(d, &g)
+		if err != nil {
+			return err
 		}
 		if len(g.Files) < 2 {
-			return fmt.Errorf("report group %d: %d files, want at least a keeper and one duplicate",
+			return fmt.Errorf("group %d: %d files, want at least a keeper and one duplicate",
 				report.TotalGroups, len(g.Files))
 		}
 		if g.FileLen < 0 {
-			return fmt.Errorf("report group %d: negative file_len %d", report.TotalGroups, g.FileLen)
+			return fmt.Errorf("group %d: negative file_len %d", report.TotalGroups, g.FileLen)
 		}
 		if len(report.Groups) < keepGroups {
 			report.Groups = append(report.Groups, DuplicateGroup{
@@ -182,24 +138,8 @@ func decodeGroups(d *jsonx.Decoder, keepGroups int, report *Report) error {
 		report.TotalGroups++
 		report.TotalDuplicates += len(g.Files) - 1
 	}
-	if err := d.Close(); err != nil {
-		return fmt.Errorf("report groups: %w", err)
-	}
-	return nil
-}
-
-// openStrict consumes a container's opening delimiter, treating a JSON null
-// (Open's ok=false, no error) as malformed: a null where the report's
-// structure belongs is upstream drift and must fail loudly.
-func openStrict(d *jsonx.Decoder, delim json.Delim) error {
-	ok, err := d.Open(delim)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("unexpected null")
-	}
-	return nil
+	_, err = d.ReadToken()
+	return err
 }
 
 // ActionSummary holds the parsed "Processed N files and reclaimed X Y space"

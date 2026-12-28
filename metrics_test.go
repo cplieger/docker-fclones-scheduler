@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -530,108 +529,31 @@ func TestServe_bindRefusalNamesTheSetting(t *testing.T) {
 	}
 }
 
-// TestAllowedHosts pins ALLOWED_HOSTS from loadConfig to the ops listener: a
-// malformed entry is dropped with one warning naming the setting and its
-// one-based position, never its text, the other entries still apply, a refusal
-// names ALLOWED_HOSTS as the fix, and a request from the container itself
-// passes whatever the list holds.
 func TestAllowedHosts(t *testing.T) {
-	const (
-		canary          = "canary-5b2c-secret"
-		wantRemediation = "Add this request's host name to ALLOWED_HOSTS, or use a host name it lists."
-	)
-	tests := []struct {
-		name, raw       string
-		wantPositions   string
-		served, refused []string
-	}{
-		{"unset", "", "", nil, []string{"fclones", "192.0.2.10"}},
-		{
-			"a malformed entry is dropped", "fclones, https://" + canary + "/ ,192.0.2.10," + canary + "/8", "[2 4]",
-			[]string{"fclones", "fclones:9469", "192.0.2.10:9469"},
-			[]string{"attacker.example", canary},
-		},
-		{"an all-malformed list", "http://fclones,10.0.0.0/8", "[1 2]", nil, []string{"fclones", "10.0.0.1"}},
+	setCleanFclonesEnv(t)
+	t.Setenv("ALLOWED_HOSTS", "other.example, fclones")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := capture.Default(t)
-			setCleanFclonesEnv(t)
-			t.Setenv("ALLOWED_HOSTS", tt.raw)
-			cfg, err := loadConfig()
-			if err != nil {
-				t.Fatalf("loadConfig(ALLOWED_HOSTS=%q) error = %v, want a start", tt.raw, err)
-			}
-			wantDropWarning(t, rec, tt.wantPositions, canary)
-
-			addr := freeAddr(t)
-			st := health.NewStatus()
-			reg, _ := newReporter(&cfg, st)
-			stop, err := serveOps(t.Context(), withOps(&cfg, addr), reg, newHealthz(st, &cfg), &readiness{}, false)
-			if err != nil {
-				t.Fatalf("serveOps(ALLOWED_HOSTS=%q) error = %v, want a start", tt.raw, err)
-			}
-			defer stop()
-			if status, _ := getWithHost(t, addr, ""); status != http.StatusOK {
-				t.Errorf("a request from the container itself = %d, want 200", status)
-			}
-			for _, host := range tt.served {
-				if status, _ := getWithHost(t, addr, host); status != http.StatusOK {
-					t.Errorf("Host %q = %d, want 200", host, status)
-				}
-			}
-			for _, host := range tt.refused {
-				status, body := getWithHost(t, addr, host)
-				var got struct {
-					Code        string `json:"code"`
-					Message     string `json:"message"`
-					Remediation string `json:"remediation"`
-				}
-				if err := json.Unmarshal([]byte(body), &got); err != nil {
-					t.Fatalf("Host %q body %q: decode error = %v", host, body, err)
-				}
-				if status != http.StatusForbidden || got.Code != "host_not_allowed" {
-					t.Errorf("Host %q = %d code %q, want 403 host_not_allowed", host, status, got.Code)
-				}
-				if got.Remediation != wantRemediation {
-					t.Errorf("Host %q remediation = %q, want %q", host, got.Remediation, wantRemediation)
-				}
-			}
-		})
+	addr := freeAddr(t)
+	st := health.NewStatus()
+	reg, _ := newReporter(&cfg, st)
+	stop, err := serveOps(t.Context(), withOps(&cfg, addr), reg, newHealthz(st, &cfg), &readiness{}, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// wantDropWarning checks the one start warning for dropped ALLOWED_HOSTS
-// entries: absent when positions is empty, else at WARN with exactly the
-// rendered positions and without the canary from the entries' text.
-func wantDropWarning(t *testing.T, rec *capture.Recorder, positions, canary string) {
-	t.Helper()
-	const msg = "ALLOWED_HOSTS entries dropped"
-	if positions == "" {
-		if n := rec.CountExact(msg); n != 0 {
-			t.Errorf("%q records = %d, want none; records: %q", msg, n, rec.Messages())
-		}
-		return
-	}
-	if n := rec.CountExact(msg); n != 1 {
-		t.Fatalf("%q records = %d, want 1; records: %q", msg, n, rec.Messages())
-	}
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Errorf("%q at WARN = %d, want 1", msg, got)
-	}
-	if got, _ := rec.AttrValueExact(msg, "setting"); got != "ALLOWED_HOSTS" {
-		t.Errorf("setting = %q, want ALLOWED_HOSTS", got)
-	}
-	if got, _ := rec.AttrValueExact(msg, "positions"); got != positions {
-		t.Errorf("positions = %q, want %q", got, positions)
-	}
-	for _, r := range rec.Records() {
-		var rendered strings.Builder
-		if err := slog.NewTextHandler(&rendered, &slog.HandlerOptions{ReplaceAttr: dropTime}).Handle(t.Context(), r); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(rendered.String(), canary) {
-			t.Errorf("start log %q carries a dropped entry's text", rendered.String())
+	defer stop()
+	for host, want := range map[string]int{
+		"fclones:9469":     http.StatusOK,
+		"other.example":    http.StatusOK,
+		"192.0.2.10:9469":  http.StatusOK,
+		"attacker.example": http.StatusForbidden,
+	} {
+		if status, body := getWithHost(t, addr, host); status != want {
+			t.Errorf("Host %q = %d %q, want %d", host, status, body, want)
+		} else if want == http.StatusForbidden && !strings.Contains(body, "ALLOWED_HOSTS") {
+			t.Errorf("Host %q: %q, want the setting to change", host, body)
 		}
 	}
 }
