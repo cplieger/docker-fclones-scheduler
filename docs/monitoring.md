@@ -15,7 +15,7 @@ This page covers what docker-fclones-scheduler reports, how to get alerts from i
 
 Set `METRICS_LISTEN_ADDR` to an address such as `:9469`, and publish that port. The container then serves Prometheus metrics at `/metrics`, a health check at `/healthz` and a readiness check at `/readyz` on it. Left unset, the image opens no port. The page has no login, so keep the port on your network.
 
-List the name your scraper uses, such as the compose service name `fclones` for the target `fclones:9469`, in `ALLOWED_HOSTS`. An IP address needs no entry. Any other name gets `403` with the code `host_not_allowed`, as [The metrics page](configuration.md#the-metrics-page) explains.
+List the name your scraper uses, such as the compose service name `fclones` for the target `fclones:9469`, in `ALLOWED_HOSTS`. An IP address and `localhost` need no entry. Any other name gets `403` with the code `host_not_allowed`, as [The metrics page](configuration.md#the-metrics-page) explains.
 
 With `SCAN_INTERVAL=0` the container exits after its one run, so the page exists only while that run lasts and `FclonesDown` would fire between runs. Use `alerts/logql.yaml` in that mode.
 
@@ -147,7 +147,7 @@ The log rule, and the second metric arm, fire on silence. They cannot tell a stu
 | Loki only | `FclonesScanStalled` | the same |
 | Docker or Unraid only | an uptime prober on `/healthz`, or something that watches Docker health | the same |
 
-**Probing from outside.** Without `METRICS_LISTEN_ADDR` the app opens no port, so watch Docker health, or set it and probe `/healthz`. Check `GET http://<host>:<port>/healthz` and pass on status 200 only, without matching the body. When `<host>` is a name, list it in `ALLOWED_HOSTS`. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start.
+**Probing from outside.** Without `METRICS_LISTEN_ADDR` the app opens no port, so watch Docker health, or set it and probe `/healthz`. Check `GET http://<host>:<port>/healthz` and pass on status 200 only, without matching the body. When `<host>` is a name other than `localhost`, list it in `ALLOWED_HOSTS`. Use a 5-second timeout, check every 60 seconds, and alert after 3 failures. With the built-in schedule and no recent good run on `/cache`, wait as long as your first scan takes after a first start.
 
 In Kubernetes, point the `readinessProbe` at `httpGet` `/readyz` on the port. The kubelet calls the pod by its IP address, which needs no entry in `ALLOWED_HOSTS`. A liveness probe that must not follow a scan's result uses a `tcpSocket` probe on the port.
 
