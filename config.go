@@ -28,8 +28,8 @@ import (
 
 // config holds all user-configurable settings loaded from environment variables.
 type config struct {
-	// AllowedHosts is the ops listener's Host allowlist, from allowedHosts.
-	AllowedHosts *httpserver.HostPolicy
+	// AllowedHosts are the host names the ops listener answers, from ALLOWED_HOSTS.
+	AllowedHosts []string
 	ScanPath     string
 	Args         string
 	Action       action
@@ -224,24 +224,8 @@ func loadConfig() (config, error) {
 		ActionArgs:        actionArgs,
 		PhaseTimeout:      scanTimeout,
 		MetricsListenAddr: httpserver.ListenAddr(os.Getenv("METRICS_LISTEN_ADDR"), ""),
-		AllowedHosts:      allowedHosts(os.Getenv("ALLOWED_HOSTS")),
+		AllowedHosts:      httpserver.SplitHostSetting(os.Getenv("ALLOWED_HOSTS")),
 	}, nil
-}
-
-// allowedHosts parses ALLOWED_HOSTS into the ops listener's Host allowlist. An
-// entry no Host can match is dropped and logged by its one-based position,
-// never its text, which can hold a credential; the other entries still apply.
-func allowedHosts(raw string) *httpserver.HostPolicy {
-	policy, refused := httpserver.ParseHostSetting("ALLOWED_HOSTS", httpserver.SplitHostSetting(raw))
-	if len(refused.Setting) > 0 {
-		positions := make([]int, len(refused.Setting))
-		for i, index := range refused.Setting {
-			positions[i] = index + 1
-		}
-		slog.Warn("ALLOWED_HOSTS entries dropped", "setting", "ALLOWED_HOSTS", "positions", positions,
-			"want", "a bare host name or IP address, with no scheme, path, CIDR prefix or wildcard")
-	}
-	return policy
 }
 
 // parseInterval interprets SCAN_INTERVAL into the built-in scan interval and

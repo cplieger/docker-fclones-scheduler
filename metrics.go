@@ -182,12 +182,13 @@ func serveOps(ctx context.Context, cfg *config, reg *measure.Registry, healthz h
 	// the end of the run on both sides, never as a listener that failed.
 	ctx, cancel := context.WithCancel(ctx)
 	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
-		Metrics:    reg.Handler(),
-		Healthz:    healthz,
-		Readyz:     ready,
-		Setting:    "METRICS_LISTEN_ADDR",
-		Addr:       cfg.MetricsListenAddr,
-		HostPolicy: func() *httpserver.HostPolicy { return cfg.AllowedHosts },
+		Metrics:      reg.Handler(),
+		Healthz:      healthz,
+		Readyz:       ready,
+		Setting:      "METRICS_LISTEN_ADDR",
+		Addr:         cfg.MetricsListenAddr,
+		HostsSetting: "ALLOWED_HOSTS",
+		Hosts:        cfg.AllowedHosts,
 	})
 	if err != nil {
 		cancel()

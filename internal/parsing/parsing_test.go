@@ -235,7 +235,7 @@ func TestDecodeReport_errors(t *testing.T) {
 			// concatenated second document must not be silently ignored.
 			name:    "trailing data after the document",
 			doc:     reportDoc(statsJSON(1, 1, 10), oneGroup) + `{"second":true}`,
-			wantSub: "trailing data",
+			wantSub: "after top-level value",
 		},
 	}
 

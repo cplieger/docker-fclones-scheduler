@@ -85,7 +85,7 @@ Settings are environment variables, read once at start, so recreate the containe
 | `SCAN_TIMEOUT` | Longest time the scan and the action may each run before the run is stopped and fails. `0` means no limit | `12h` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. Any other value means `info` | `info` |
 | `METRICS_LISTEN_ADDR` | Address for a Prometheus metrics page and a health check, for example `:9469`. Empty opens no port | _(unset)_ |
-| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs that port serves, such as the compose service name `fclones` your scraper uses. Unset, only the container's own requests pass | _(unset)_ |
+| `ALLOWED_HOSTS` | Comma-separated host names your scraper and health prober use in the URL, such as the compose service name `fclones`. An IP address and `localhost` need no entry | _(unset)_ |
 
 | Mount | Description |
 | --- | --- |
@@ -108,7 +108,7 @@ With the built-in schedule, the container also turns unhealthy after 30 hours wi
 
 - The container restarts in a loop with `cache directory verification failed`. `/cache` is missing, a symlink or a file, belongs to another user, is read-only, or its filesystem is full. [The cache folder](docs/configuration.md#the-cache-folder) gives the fix for each kind of mount.
 - A run fails with `action reclaimed nothing`. The container's user cannot write to the scanned folder, or, for `dedupe`, the filesystem has no reflink support.
-- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name or address to `ALLOWED_HOSTS`.
+- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name to `ALLOWED_HOSTS`.
 - The container shows unhealthy during a long first scan. Raise `start_period`, as [Configuration](docs/configuration.md#a-slow-first-scan) shows.
 
 [Troubleshooting](docs/troubleshooting.md) explains the 30 hours and lists more failures with their fixes.
