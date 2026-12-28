@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/docker-fclones-scheduler/internal/args"
@@ -460,14 +461,14 @@ func actionAccomplishedNothing(summary parsing.ActionSummary) bool {
 // everyGroupLostAFile reports whether each group of the scan has a file that is
 // gone now. fclones v0.35.0 then leaves the whole group alone, so nothing was left
 // to do. Groups past the retained ones are not proven, and neither is a file that
-// cannot be looked at.
+// cannot be looked at, nor one whose name fclones escaped with a backslash.
 func everyGroupLostAFile(report *parsing.Report) bool {
 	if report.TotalGroups == 0 || len(report.Groups) != report.TotalGroups {
 		return false
 	}
 	gone := func(path string) bool {
-		_, err := os.Lstat(path)
-		return errors.Is(err, fs.ErrNotExist)
+		_, err := os.Stat(path) // follows a link, as fclones does
+		return errors.Is(err, fs.ErrNotExist) && !strings.Contains(path, `\`)
 	}
 	for _, g := range report.Groups {
 		if !gone(g.Keeper) && !slices.ContainsFunc(g.Duplicates, gone) {

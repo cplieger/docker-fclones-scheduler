@@ -102,7 +102,7 @@ Load `alerts/promql.yaml` into Prometheus or the Mimir ruler, or `alerts/logql.y
 | Alert | Fires when | Severity |
 | --- | --- | --- |
 | `FclonesDown` | Prometheus has not scraped the metrics page for 5 minutes | warning |
-| `FclonesRunFailed` | the last completed run failed, including an action that processed none of the duplicates it found | warning |
+| `FclonesRunFailed` | the last completed run failed, including an action that processed none of the duplicates it found, unless files had moved | warning |
 | `FclonesScanStalled` | 30 minutes past the run deadline with no successful run, or, with no deadline, 30 hours and 15 minutes after the last run, as below | warning |
 | `FclonesFormatDrift` | the container did not recognize the summary line of the last fclones action | warning |
 | `FclonesSpaceReclaimed` | runs in the last 30 hours processed duplicate files, with the count in its value | info |

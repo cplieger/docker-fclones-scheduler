@@ -1086,6 +1086,12 @@ func TestRunFclonesActionNothingLeftToDo(t *testing.T) {
 	whole := parsing.DuplicateGroup{Keeper: file("a"), Duplicates: []string{file("b"), file("c")}}
 	lostKeeper := parsing.DuplicateGroup{Keeper: filepath.Join(dir, "gone"), Duplicates: []string{file("d")}}
 	lostCopy := parsing.DuplicateGroup{Keeper: file("e"), Duplicates: []string{file("f"), filepath.Join(dir, "moved")}}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("nowhere", link); err != nil {
+		t.Fatal(err)
+	}
+	lostTarget := parsing.DuplicateGroup{Keeper: file("h"), Duplicates: []string{link}}
+	escaped := parsing.DuplicateGroup{Keeper: file("i"), Duplicates: []string{filepath.Join(dir, `Caf\xE9`)}}
 	unreadable := parsing.DuplicateGroup{Keeper: file("g"), Duplicates: []string{filepath.Join(dir, "a", "below-a-file")}}
 	const nothing = "[2026-01-01 00:00:00.000] fclones:  info: Processed 0 files and reclaimed 0 B space"
 	for name, tc := range map[string]struct {
@@ -1095,6 +1101,8 @@ func TestRunFclonesActionNothingLeftToDo(t *testing.T) {
 	}{
 		"the keeper is gone":                {[]parsing.DuplicateGroup{lostKeeper}, 1, false},
 		"a file is gone in each group":      {[]parsing.DuplicateGroup{lostKeeper, lostCopy}, 2, false},
+		"a link leads nowhere":              {[]parsing.DuplicateGroup{lostTarget}, 1, false},
+		"a name that fclones escaped":       {[]parsing.DuplicateGroup{escaped}, 1, true},
 		"one group is whole":                {[]parsing.DuplicateGroup{lostKeeper, whole}, 2, true},
 		"a file that cannot be looked at":   {[]parsing.DuplicateGroup{unreadable}, 1, true},
 		"more groups than the log retained": {[]parsing.DuplicateGroup{lostKeeper}, 2, true},
