@@ -21,7 +21,7 @@ import (
 // Scripts standing in for the two fclones phases.
 const (
 	reportNoDuplicates = `printf '%s' '{"header":{"stats":{"group_count":0,"redundant_file_size":0}},"groups":[]}'`
-	reportOneGroup     = `printf '%s' '{"header":{"stats":{"group_count":1,"redundant_file_size":38}},"groups":[{"files":["/scandir/a","/scandir/b"],"file_len":38}]}'`
+	reportOneGroup     = `printf '%s' '{"header":{"stats":{"group_count":1,"redundant_file_size":38}},"groups":[{"files":["/","/etc"],"file_len":38}]}'`
 	reportGarbled      = `printf '%s' 'not a report'`
 	summaryLinked      = `printf '%s\n' 'Processed 1 files and reclaimed 38 B space' >&2`
 	summaryNothing     = `printf '%s\n' 'Processed 0 files and reclaimed 0 B space' >&2`

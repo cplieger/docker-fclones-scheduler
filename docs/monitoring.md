@@ -79,6 +79,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `scan complete` | INFO | `duration_s`, `groups`, `duplicate_files`, `redundant_human`, `duplicates_found` |
 | `duplicate file` | INFO | `group`, `keeper`, `duplicate`, `size` |
 | `action complete` | INFO | `action`, `duration_s`, `files_deduped`, `bytes_reclaimed`, `reclaimed_human`, `reclaimed_estimated` |
+| `files moved since the scan, nothing left to do` | INFO | `action`, `groups`. In each group a file was gone after the action, and fclones leaves a group alone when it misses one of its files. The next run finds the copies again |
 | `action reclaimed nothing; failing the run` | ERROR | `action`, `files_deduped`, `result`, with `outcome=action_no_op` |
 | `action summary not recognized, possible fclones format drift` | WARN | `action`, `result` |
 | `scan failed`, `action failed` | ERROR | `error`, `stderr`, action `stdout`, with `outcome=exec_error` |
@@ -101,7 +102,7 @@ Load `alerts/promql.yaml` into Prometheus or the Mimir ruler, or `alerts/logql.y
 | Alert | Fires when | Severity |
 | --- | --- | --- |
 | `FclonesDown` | Prometheus has not scraped the metrics page for 5 minutes | warning |
-| `FclonesRunFailed` | the last completed run failed, including an action that processed none of the duplicates it found | warning |
+| `FclonesRunFailed` | the last completed run failed, including an action that processed none of the duplicates it found, unless files had moved | warning |
 | `FclonesScanStalled` | 30 minutes past the run deadline with no successful run, or, with no deadline, 30 hours and 15 minutes after the last run, as below | warning |
 | `FclonesFormatDrift` | the container did not recognize the summary line of the last fclones action | warning |
 | `FclonesSpaceReclaimed` | runs in the last 30 hours processed duplicate files, with the count in its value | info |
@@ -110,7 +111,7 @@ Thresholds and the `severity` labels are starting points. The 30-hour windows ar
 
 ### Notes on each alert
 
-`FclonesRunFailed` reads the latest run's verdict, so it fires at the first failed run and resolves at the next good one. The record's `result` field, or the `fclones_scheduler_last_run_result` series, names the cause, and the run's ERROR line has the detail. `action_no_op` means fclones opened none of the duplicates for writing. fclones only warns when that fails and then exits 0, so the container fails the run itself. The usual causes are a scanned folder the container's user cannot write to, or, for `dedupe`, a filesystem with no reflink support.
+`FclonesRunFailed` reads the latest run's verdict, so it fires at the first failed run and resolves at the next good one. The record's `result` field, or the `fclones_scheduler_last_run_result` series, names the cause, and the run's ERROR line has the detail. `action_no_op` means fclones opened none of the duplicates for writing, although at least one group still had all its files. After a scan with more than 100 groups that is not looked up. fclones only warns when that fails and then exits 0, so the container fails the run itself. The usual causes are a scanned folder the container's user cannot write to, or, for `dedupe`, a filesystem with no reflink support.
 
 `FclonesScanStalled` in `alerts/promql.yaml` has two arms, and `fclones_scheduler_run_deadline_timestamp_seconds` picks one. The deadline is above 0 with the built-in schedule and a `SCAN_TIMEOUT` above 0. Then the condition holds from 15 minutes after the deadline, and the alert fires 15 minutes later, 30 minutes after the deadline. The container works the deadline out from `SCAN_INTERVAL` and `SCAN_TIMEOUT`, so this arm has no window to change.
 

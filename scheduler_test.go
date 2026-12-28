@@ -941,7 +941,7 @@ func TestRunFclonesActionZeroDedupedFailsTheRun(t *testing.T) {
 			log := slog.New(slog.NewTextHandler(&buf, nil))
 			cfg := &config{Action: test.act, PhaseTimeout: time.Minute}
 
-			_, err := runFclonesAction(t.Context(), cfg, report, log, summaryRunner(test.summary))
+			_, err := runFclonesAction(t.Context(), cfg, report, &parsing.Report{}, log, summaryRunner(test.summary))
 
 			if (err != nil) != test.wantErr {
 				t.Fatalf("runFclonesAction(%q) error = %v, want error: %v", test.summary, err, test.wantErr)
@@ -1045,7 +1045,7 @@ func TestRunFclonesActionSanitizesTheSummaryLine(t *testing.T) {
 			log := slog.New(slog.NewJSONHandler(&buf, nil))
 			cfg := &config{Action: actionLink, PhaseTimeout: time.Minute}
 
-			_, err := runFclonesAction(t.Context(), cfg, report, log, summaryRunner(test.summary))
+			_, err := runFclonesAction(t.Context(), cfg, report, &parsing.Report{}, log, summaryRunner(test.summary))
 
 			gotErr := ""
 			if err != nil {
@@ -1067,6 +1067,62 @@ func TestRunFclonesActionSanitizesTheSummaryLine(t *testing.T) {
 			}
 			if results != test.records {
 				t.Errorf("runFclonesAction logged %d records with a result attr, want %d: %q", results, test.records, buf.String())
+			}
+		})
+	}
+}
+
+// A file that moves between the scan and the action leaves its group untouched, as
+// fclones reports it. Only when that explains every group is the run a good one.
+func TestRunFclonesActionNothingLeftToDo(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	whole := parsing.DuplicateGroup{Keeper: file("a"), Duplicates: []string{file("b"), file("c")}}
+	lostKeeper := parsing.DuplicateGroup{Keeper: filepath.Join(dir, "gone"), Duplicates: []string{file("d")}}
+	lostCopy := parsing.DuplicateGroup{Keeper: file("e"), Duplicates: []string{file("f"), filepath.Join(dir, "moved")}}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("nowhere", link); err != nil {
+		t.Fatal(err)
+	}
+	lostTarget := parsing.DuplicateGroup{Keeper: file("h"), Duplicates: []string{link}}
+	escaped := parsing.DuplicateGroup{Keeper: file("i"), Duplicates: []string{filepath.Join(dir, `Caf\xE9`)}}
+	unreadable := parsing.DuplicateGroup{Keeper: file("g"), Duplicates: []string{filepath.Join(dir, "a", "below-a-file")}}
+	const nothing = "[2026-01-01 00:00:00.000] fclones:  info: Processed 0 files and reclaimed 0 B space"
+	for name, tc := range map[string]struct {
+		groups  []parsing.DuplicateGroup
+		total   int
+		wantErr bool
+	}{
+		"the keeper is gone":                {[]parsing.DuplicateGroup{lostKeeper}, 1, false},
+		"a file is gone in each group":      {[]parsing.DuplicateGroup{lostKeeper, lostCopy}, 2, false},
+		"a link leads nowhere":              {[]parsing.DuplicateGroup{lostTarget}, 1, false},
+		"a name that fclones escaped":       {[]parsing.DuplicateGroup{escaped}, 1, true},
+		"one group is whole":                {[]parsing.DuplicateGroup{lostKeeper, whole}, 2, true},
+		"a file that cannot be looked at":   {[]parsing.DuplicateGroup{unreadable}, 1, true},
+		"more groups than the log retained": {[]parsing.DuplicateGroup{lostKeeper}, 2, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			act, err := runFclonesAction(t.Context(), &config{Action: actionLink, PhaseTimeout: time.Minute}, file("report"),
+				&parsing.Report{Groups: tc.groups, TotalGroups: tc.total}, slog.New(slog.NewTextHandler(&buf, nil)), summaryRunner(nothing))
+			if (err != nil) != tc.wantErr {
+				t.Errorf("error = %v, want one: %t", err, tc.wantErr)
+			}
+			want := resultSuccess
+			if tc.wantErr {
+				want = resultActionNoOp
+			}
+			if act.result != want {
+				t.Errorf("result = %q, want %q", act.result, want)
+			}
+			if told := strings.Contains(buf.String(), "files moved since the scan, nothing left to do"); told == tc.wantErr {
+				t.Errorf("the line on moved files is there: %t, want %t", told, !tc.wantErr)
 			}
 		})
 	}
