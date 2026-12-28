@@ -546,6 +546,7 @@ func TestAllowedHosts(t *testing.T) {
 	defer stop()
 	for host, want := range map[string]int{
 		"fclones:9469":     http.StatusOK,
+		"other.example":    http.StatusOK,
 		"192.0.2.10:9469":  http.StatusOK,
 		"attacker.example": http.StatusForbidden,
 	} {

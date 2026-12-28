@@ -117,7 +117,8 @@ func (report *Report) readGroups(d *jsontext.Decoder, keepGroups int) error {
 	}
 	for d.PeekKind() != ']' {
 		var g reportGroupJSON
-		if err = json.UnmarshalDecode(d, &g); err != nil {
+		err = json.UnmarshalDecode(d, &g)
+		if err != nil {
 			return err
 		}
 		if len(g.Files) < 2 {
