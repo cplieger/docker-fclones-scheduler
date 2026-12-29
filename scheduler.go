@@ -21,7 +21,7 @@ import (
 	"github.com/cplieger/docker-fclones-scheduler/internal/linefilter"
 	"github.com/cplieger/docker-fclones-scheduler/internal/parsing"
 	"github.com/cplieger/go/scheduler/v3"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/textsafe/v2"
 )
 
 var defaultCommandRunner = scheduler.NewCommandRunner(scheduler.DefaultGrace)
