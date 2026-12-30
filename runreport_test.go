@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/core/slogx"
+	"github.com/cplieger/go/core/slogx/capture"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/go/scheduler/v3"
-	"github.com/cplieger/go/slogx"
-	"github.com/cplieger/go/slogx/capture"
 )
 
 // Scripts standing in for the two fclones phases.

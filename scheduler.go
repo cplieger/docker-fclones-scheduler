@@ -20,8 +20,8 @@ import (
 	"github.com/cplieger/docker-fclones-scheduler/internal/capbuf"
 	"github.com/cplieger/docker-fclones-scheduler/internal/linefilter"
 	"github.com/cplieger/docker-fclones-scheduler/internal/parsing"
+	"github.com/cplieger/go/core/textsafe"
 	"github.com/cplieger/go/scheduler/v3"
-	"github.com/cplieger/go/textsafe"
 )
 
 var defaultCommandRunner = scheduler.NewCommandRunner(scheduler.DefaultGrace)

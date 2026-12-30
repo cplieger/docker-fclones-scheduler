@@ -17,11 +17,11 @@ import (
 
 	"github.com/cplieger/docker-fclones-scheduler/internal/args"
 	"github.com/cplieger/docker-fclones-scheduler/internal/fclonesflags"
-	"github.com/cplieger/go/envx/v3"
-	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/core/envx"
+	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/go/core/slogx"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/scheduler/v3"
-	"github.com/cplieger/go/slogx"
 )
 
 // --- Configuration ---
