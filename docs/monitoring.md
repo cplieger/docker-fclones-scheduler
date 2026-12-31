@@ -53,6 +53,8 @@ The next scheduled scan starts one `SCAN_INTERVAL`, at least one second, after t
 
 The container log is logfmt with UTC times. With `LOG_LEVEL` at `info`, its default, each start begins with `lifecycle.app.started`, which names the version, and `docker exec fclones /app/wrapper version` prints it too. Every line of one run carries the same `scan_id`. Every failed, timed-out, skipped or interrupted run logs a line with an `outcome` field, so one query such as `outcome=~".+"` finds them all.
 
+The program around fclones reads the memory limit of its container when it starts, and keeps to a quarter of it, because fclones needs the rest. Below 128 MiB it does not, because too little would be left. A `memlimit.limit.near` warning in the log means that the container needs more memory. The variable `GOMEMLIMIT` sets a limit of your own in its place, such as `GOMEMLIMIT=100MiB`.
+
 ### The run finished record
 
 Each completed run, scheduled or triggered, logs one `run finished` line at INFO. It is the only line the log alert rules read, so they need `LOG_LEVEL` at `info` or `debug`. A run skipped because another container held the scan lock, and a run that a stop signal or `wrapper scan --stop` interrupted, write no record. A stopped run whose fclones process group survived the SIGKILL is a failed run and writes one with `result=exec_error`.
