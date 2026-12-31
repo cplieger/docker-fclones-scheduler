@@ -51,7 +51,7 @@ The next scheduled scan starts one `SCAN_INTERVAL`, at least one second, after t
 
 ## Logs
 
-The container log is logfmt with UTC times. The first line of each start, `lifecycle.app.started`, names the version, and `docker exec fclones /app/wrapper version` prints it too. Every line of one run carries the same `scan_id`. Every failed, timed-out, skipped or interrupted run logs a line with an `outcome` field, so one query such as `outcome=~".+"` finds them all.
+The container log is logfmt with UTC times. With `LOG_LEVEL` at `info`, its default, each start begins with `lifecycle.app.started`, which names the version, and `docker exec fclones /app/wrapper version` prints it too. Every line of one run carries the same `scan_id`. Every failed, timed-out, skipped or interrupted run logs a line with an `outcome` field, so one query such as `outcome=~".+"` finds them all.
 
 ### The run finished record
 
