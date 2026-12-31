@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/cplieger/go/scheduler/v3/trigger"
 )
@@ -15,6 +16,47 @@ import (
 // The run executes inside the daemon (its logs land on the container's log
 // stream); this file only submits the request and reports the result. The
 // client never touches the health marker; the daemon writes it.
+
+// scanCommand is `scan`, which starts a scan and waits for it, and
+// `scan --stop`, which ends the one that runs. Any other word is ignored, with a
+// warning that does not repeat it: it can be a secret.
+func scanCommand(args []string) int {
+	if len(args) == 1 && args[0] == "--stop" {
+		return stopClient(socketPath)
+	}
+	if len(args) > 0 {
+		setupLogger()
+		slog.Warn("scan.argument.unknown", "effect", "it is ignored and a scan starts", "valid", "--stop")
+	}
+	return runClient(socketPath)
+}
+
+// stopClient ends the scan that runs in the daemon at socketPath, and those that
+// wait, and returns 0 once they are over.
+func stopClient(socketPath string) int {
+	setupLogger()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	final, err := trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
+	for err == nil && final.Refusal == trigger.RefusalQueueFull && ctx.Err() == nil {
+		// The daemon has ended the scan that runs, so there is room soon.
+		time.Sleep(100 * time.Millisecond)
+		final, err = trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
+	}
+	if err == nil && !final.OK {
+		err = errors.New(final.Reason)
+	}
+	if err != nil {
+		slog.Error("scan not stopped", "error", err)
+		return 1
+	}
+	if final.Reason != "" {
+		slog.Info("nothing to stop", "reason", final.Reason)
+		return 0
+	}
+	slog.Info("scan stopped")
+	return 0
+}
 
 // runClient performs one triggered run via the daemon at socketPath and
 // returns the process exit code: 0 on success (including the documented
@@ -28,7 +70,7 @@ func runClient(socketPath string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	final, err := trigger.Submit(ctx, socketPath, struct{}{}, func(ev trigger.Event) {
+	final, err := trigger.Submit(ctx, socketPath, scanRequest{}, func(ev trigger.Event) {
 		switch ev.Kind {
 		case trigger.EventQueued:
 			slog.Info("triggered scan accepted")
@@ -49,7 +91,7 @@ func runClient(socketPath string) int {
 		slog.Error("cannot send scan request", "error", err)
 		return 1
 	case errors.Is(err, context.Canceled):
-		slog.Warn("interrupted while waiting for the scan; it continues in the daemon")
+		slog.Warn("interrupted while waiting for the scan; it continues in the daemon", "hint", "scan --stop ends it")
 		return 1
 	case err != nil:
 		slog.Error("connection lost before the run completed (daemon stopped?)", "error", err)

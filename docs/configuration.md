@@ -50,6 +50,16 @@ services:
 
 Scans never overlap. A request that arrives during a scan waits for it, so Ofelia's `no-overlap` only saves you from queueing a scan you do not need. If you stop the `scan` command with Ctrl+C or a signal, it exits non-zero, and the container still finishes the scan it accepted. A scheduler that kills the command on its own timeout therefore records a failed job while the scan goes on.
 
+### Stopping a scan
+
+To end the scan that runs, without stopping the container, run this command:
+
+```bash
+docker exec fclones /app/wrapper scan --stop
+```
+
+It works in both long-running modes, for a scheduled scan too, and also drops every scan that waits. It returns once they are over, with exit code 0, also when no scan was running. It exits with 1 when it cannot reach the container's main process, or when a process of fclones is still there after the SIGKILL. A `scan` command that waited for one of them exits non-zero. The stopped scan counts as interrupted, neither a success nor a failure, and the container stays as healthy or unhealthy as it was. A container that scans at its start is unhealthy until its first good scan, so it stays unhealthy until the next one. The schedule goes on one `SCAN_INTERVAL` later, or right after a restart. What an action has already linked or removed by then stays so. If a `link` was just replacing a copy, that one can be left under a [temporary name](how-it-works.md#a-run-has-two-phases), as after any stop. Any other word after `scan` is ignored with a warning, and a scan starts.
+
 ### One scan, then exit
 
 Set `SCAN_INTERVAL` to `0`, or `0s`. The container runs one scan and its action, then exits, and the exit code is the result. It exits non-zero when the scan failed or timed out, or when a stop signal arrived before the scan finished. It also exits non-zero when another container holds the scan lock on the same `/cache`. That last case logs `outcome=skipped`. This mode suits a one-off `docker run --rm`, a CI step or a Kubernetes `Job`, where the system that started it decides when to run again.

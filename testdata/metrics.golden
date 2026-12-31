@@ -32,6 +32,10 @@ fclones_scheduler_phase_duration_seconds{phase="scan"} 2.75
 # HELP fclones_scheduler_info Always 1; the labels name the scheduling mode and the configured action.
 # TYPE fclones_scheduler_info gauge
 fclones_scheduler_info{action="link",mode="built-in"} 1
+# HELP fclones_scheduler_phase_started_timestamp_seconds Unix time the phase that runs now started; 0 for one that does not run.
+# TYPE fclones_scheduler_phase_started_timestamp_seconds gauge
+fclones_scheduler_phase_started_timestamp_seconds{phase="action"} 0
+fclones_scheduler_phase_started_timestamp_seconds{phase="scan"} 0
 # HELP fclones_scheduler_last_run_ok 1 when the last completed run succeeded, else 0.
 # TYPE fclones_scheduler_last_run_ok gauge
 fclones_scheduler_last_run_ok 0
