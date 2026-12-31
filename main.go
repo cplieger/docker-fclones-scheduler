@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/core/lifecycle"
+	"github.com/cplieger/go/core/memlimit"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/go/scheduler/v3"
@@ -29,6 +30,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "health" {
 		health.RunProbe(healthMarkerPath, health.WithMaxAge(probeLease()))
 	}
+	// fclones itself, beside this program, needs most of the container's memory.
+	memlimit.Set(memlimit.Config{Share: 0.25})
 	os.Exit(dispatch())
 }
 
