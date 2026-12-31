@@ -75,7 +75,7 @@ func TestLoadConfig_refusalRecordsLocateAndRemedy(t *testing.T) {
 		},
 		{
 			name: "unparseable interval", env: "SCAN_INTERVAL", value: "bogus",
-			msg: "cannot parse interval, using default", level: slog.LevelWarn,
+			msg: "scheduler.interval.unreadable", level: slog.LevelError,
 			attrs:    map[string]string{"name": "SCAN_INTERVAL", "default": "3h0m0s"},
 			contains: map[string][]string{"want": {"positive Go duration", "0", "off", "disabled"}},
 		},

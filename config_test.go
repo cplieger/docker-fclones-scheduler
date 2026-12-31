@@ -698,11 +698,11 @@ func TestLoadConfigRejectedValuesStayOutOfErrorsAndLogs(t *testing.T) {
 			keys: []string{logKeyOutcome, "error"}, wantErr: errInvalidScanTimeout.Error(),
 		},
 		{
-			env: "SCAN_INTERVAL", value: canary, msg: "cannot parse interval, using default", level: slog.LevelWarn,
+			env: "SCAN_INTERVAL", value: canary, msg: "scheduler.interval.unreadable", level: slog.LevelError,
 			keys: []string{"want", "name", "default"}, attrs: map[string]string{"name": "SCAN_INTERVAL", "default": "3h0m0s"},
 		},
 		{
-			env: "SCAN_INTERVAL", value: "-41m", leak: []string{"41m"}, msg: "interval is negative, using default", level: slog.LevelWarn,
+			env: "SCAN_INTERVAL", value: "-41m", leak: []string{"41m"}, msg: "scheduler.interval.negative", level: slog.LevelError,
 			keys: []string{"want", "name", "default"}, attrs: map[string]string{"name": "SCAN_INTERVAL", "default": "3h0m0s"},
 		},
 		{

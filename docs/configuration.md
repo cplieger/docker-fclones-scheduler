@@ -8,7 +8,7 @@ This page covers the settings that need more than one table row. They are the th
 
 ### Built-in schedule
 
-Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second, so a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`, and the last two also log a warning.
+Set `SCAN_INTERVAL` to a duration such as `30m`, `1h` or `12h`. The container scans when it starts, unless a recent scan survived the restart (below), then once per interval, counted from the end of the previous scan. The shortest interval is one second, so a shorter value scans once a second. Nothing else needs to run. An unset value, a value it cannot read or a negative value means the default of `3h`. The last two also log an error that names `SCAN_INTERVAL`, because the container then scans at another pace than you asked for.
 
 The container keeps a record of its last scheduled scan on `/cache`. When that scan finished less than one interval ago, a restarted container skips the startup scan, and the next scan comes one interval after the last one. When no record of a recent scan survived on `/cache`, as on a new volume or a tmpfs, a scan is due at start. [The cache folder](#the-cache-folder) shows each kind of mount.
 
