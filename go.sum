@@ -12,8 +12,8 @@ github.com/cplieger/go/httpserver/v3 v3.0.0-dev.93 h1:ThvfmpJv0b1S27Tw/XFOdzoegO
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.93/go.mod h1:PmJP7u4xHbdfAPmr7fTjMAUcy5nd6fppRKMbd2ETX8k=
 github.com/cplieger/go/measure/v3 v3.0.0-dev.8 h1:gnP0LcuozggCzcMtRmR9nJjCB8sqJOwCmUiJpkG7xw8=
 github.com/cplieger/go/measure/v3 v3.0.0-dev.8/go.mod h1:eaRTrJbcxUd/CtwKxNTVoJ4c3O30mNc/wJmQsSNGUmA=
-github.com/cplieger/go/ownersock v1.1.0-dev.22 h1:4+PGx8bwPYYcSlvpIipo8PAcz6iHaFNbBhcB6M7dA7o=
-github.com/cplieger/go/ownersock v1.1.0-dev.22/go.mod h1:rNAdEMpBw3v/a5vWGbmZ07tDcbqYIag2CUGtgmaXJqA=
+github.com/cplieger/go/ownersock v1.1.0-dev.24 h1:J0VAC05xaDJMkHoBw47IfnXwVCFmAukqGuvwLmzv3s0=
+github.com/cplieger/go/ownersock v1.1.0-dev.24/go.mod h1:rNAdEMpBw3v/a5vWGbmZ07tDcbqYIag2CUGtgmaXJqA=
 github.com/cplieger/go/proxyrule v1.0.0-dev.4 h1:mhhQ31OTDZ/XhY/z+pepKWC8QNLAUsvLiO3VBbFcNPw=
 github.com/cplieger/go/proxyrule v1.0.0-dev.4/go.mod h1:6kvFtOfgxOIicJN5KVXHPhiNZkIGzOVCkYhJaFJkPAc=
 github.com/cplieger/go/scheduler/v3 v3.0.0-dev.36 h1:kF+Ne+7xQpRPl/JP1jC+6jE9pJbngEBgnRp30yES5bc=
