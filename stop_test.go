@@ -141,16 +141,23 @@ func TestScanStopWithNothingRunning(t *testing.T) {
 	}
 }
 
-func TestScanRefusesAnUnknownArgument(t *testing.T) {
-	out := stderrOf(t, func() {
-		for _, args := range [][]string{{"--sotp"}, {"stop"}, {"--stop", "sentinel"}} {
-			if code := scanCommand(args); code != 2 {
-				t.Errorf("scan %q = %d, want 2", args, code)
+// TestScanIgnoresAnUnknownWord: a job that calls the command with one keeps its scans.
+func TestScanIgnoresAnUnknownWord(t *testing.T) {
+	before := socketPath
+	t.Cleanup(func() { socketPath = before })
+	socketPath = startTestDaemon(t, trigger.Result{OK: true})
+	for _, args := range [][]string{{"sentinel"}, {"--stop", "sentinel"}} {
+		out := stderrOf(t, func() {
+			if code := scanCommand(args); code != 0 {
+				t.Errorf("scan %q = %d, want 0", args, code)
 			}
+		})
+		if !strings.Contains(out, "scan.argument.unknown") || !strings.Contains(out, "triggered scan complete") {
+			t.Errorf("scan %q logged %q, want a warning and a scan", args, out)
 		}
-	})
-	if strings.Contains(out, "sentinel") {
-		t.Errorf("the log shows the argument, which can be a secret:\n%s", out)
+		if strings.Contains(out, "sentinel") {
+			t.Errorf("the log shows the word, which can be a secret:\n%s", out)
+		}
 	}
 }
 

@@ -18,19 +18,17 @@ import (
 // client never touches the health marker; the daemon writes it.
 
 // scanCommand is `scan`, which starts a scan and waits for it, and
-// `scan --stop`, which ends the one that runs. Anything else ends with 2, so a
-// misspelled --stop starts no scan.
+// `scan --stop`, which ends the one that runs. Any other word is ignored, with a
+// warning that does not repeat it: it can be a secret.
 func scanCommand(args []string) int {
-	switch {
-	case len(args) == 0:
-		return runClient(socketPath)
-	case len(args) == 1 && args[0] == "--stop":
+	if len(args) == 1 && args[0] == "--stop" {
 		return stopClient(socketPath)
-	default:
-		setupLogger()
-		slog.Error("unknown argument for scan", logKeyOutcome, "bad_argument", "valid", "--stop, or none")
-		return 2
 	}
+	if len(args) > 0 {
+		setupLogger()
+		slog.Warn("scan.argument.unknown", "effect", "it is ignored and a scan starts", "valid", "--stop")
+	}
+	return runClient(socketPath)
 }
 
 // stopClient ends the scan that runs in the daemon at socketPath, and those that
