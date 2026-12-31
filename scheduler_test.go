@@ -941,7 +941,7 @@ func TestRunFclonesActionZeroDedupedFailsTheRun(t *testing.T) {
 			log := slog.New(slog.NewTextHandler(&buf, nil))
 			cfg := &config{Action: test.act, PhaseTimeout: time.Minute}
 
-			_, err := runFclonesAction(t.Context(), cfg, report, &parsing.Report{}, log, summaryRunner(test.summary))
+			_, err := runFclonesAction(t.Context(), cfg, report, &parsing.Report{}, log, summaryRunner(test.summary), newPhaseWatch())
 
 			if (err != nil) != test.wantErr {
 				t.Fatalf("runFclonesAction(%q) error = %v, want error: %v", test.summary, err, test.wantErr)
@@ -1045,7 +1045,7 @@ func TestRunFclonesActionSanitizesTheSummaryLine(t *testing.T) {
 			log := slog.New(slog.NewJSONHandler(&buf, nil))
 			cfg := &config{Action: actionLink, PhaseTimeout: time.Minute}
 
-			_, err := runFclonesAction(t.Context(), cfg, report, &parsing.Report{}, log, summaryRunner(test.summary))
+			_, err := runFclonesAction(t.Context(), cfg, report, &parsing.Report{}, log, summaryRunner(test.summary), newPhaseWatch())
 
 			gotErr := ""
 			if err != nil {
@@ -1110,7 +1110,7 @@ func TestRunFclonesActionNothingLeftToDo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			act, err := runFclonesAction(t.Context(), &config{Action: actionLink, PhaseTimeout: time.Minute}, file("report"),
-				&parsing.Report{Groups: tc.groups, TotalGroups: tc.total}, slog.New(slog.NewTextHandler(&buf, nil)), summaryRunner(nothing))
+				&parsing.Report{Groups: tc.groups, TotalGroups: tc.total}, slog.New(slog.NewTextHandler(&buf, nil)), summaryRunner(nothing), newPhaseWatch())
 			if (err != nil) != tc.wantErr {
 				t.Errorf("error = %v, want one: %t", err, tc.wantErr)
 			}

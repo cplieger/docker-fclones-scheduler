@@ -199,8 +199,8 @@ var (
 // different container or a manual `docker run` sharing this /cache; the
 // daemon owns all in-process runs): no scan or action ran. err is non-nil on a
 // genuine failure and nil on the lock skip, a clean run and a shutdown. The
-// caller hands the report to reporter.report.
-func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd scheduler.CommandRunner) jobReport {
+// caller hands the report to reporter.report. watch shows each phase while it runs.
+func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd scheduler.CommandRunner, watch phaseWatch) jobReport {
 	rep := jobReport{scanID: newScanID(), trigger: trigger, ran: true}
 	lock, ok, lockErr := scheduler.TryLock(scanLockPath)
 	if lockErr != nil {
@@ -244,7 +244,9 @@ func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd sche
 	cmd.Stderr = io.MultiWriter(scanFilter, errBuf)
 
 	startTime := time.Now()
+	over := watch.begin(log, phaseScan)
 	runErr := cmd.Run()
+	over()
 	duration := time.Since(startTime)
 	rep.scanRan, rep.scanDuration = true, duration
 	scanFilter.Flush()
@@ -303,7 +305,7 @@ func runFclonesJob(ctx context.Context, cfg *config, trigger string, newCmd sche
 		return rep.ended(resultSuccess, nil)
 	}
 
-	act, err := runFclonesAction(ctx, cfg, tmpPath, &report, log, newCmd)
+	act, err := runFclonesAction(ctx, cfg, tmpPath, &report, log, newCmd, watch)
 	rep.action = &act
 	return rep.ended(act.result, err)
 }
@@ -504,7 +506,7 @@ func judgeNothingDone(log *slog.Logger, act action, summary parsing.ActionSummar
 // group-only case with no action to run, and shutdown mid-action) and a
 // non-nil one when the action cannot start, times out, exits non-zero, or
 // completes having deduped nothing; act.result names which.
-func runFclonesAction(ctx context.Context, cfg *config, reportPath string, report *parsing.Report, log *slog.Logger, newCmd scheduler.CommandRunner) (act actionRun, err error) {
+func runFclonesAction(ctx context.Context, cfg *config, reportPath string, report *parsing.Report, log *slog.Logger, newCmd scheduler.CommandRunner, watch phaseWatch) (act actionRun, err error) {
 	act.result = resultSuccess
 	actionCmdArgs, err := buildActionArgs(cfg)
 	if err != nil {
@@ -545,7 +547,9 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, repor
 	actionCmd.Stderr = io.MultiWriter(actionFilter, actionStderr)
 
 	startTime := time.Now()
+	over := watch.begin(log, phaseAction)
 	runErr := actionCmd.Run()
+	over()
 	duration := time.Since(startTime)
 	act.ran, act.duration = true, duration
 	actionFilter.Flush()

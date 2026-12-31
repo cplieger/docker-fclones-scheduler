@@ -48,6 +48,7 @@ type runMetrics struct {
 	reclaimedBytes    *measure.Counter
 	deadline          *measure.Gauge
 	next              *measure.Gauge
+	watch             phaseWatch
 	// gap is the health lease: a success dates the deadline this far ahead.
 	gap time.Duration
 }
@@ -95,11 +96,12 @@ func newRunMetrics(reg *measure.Registry, cfg *config, last scheduler.RunRecord,
 			"Unix time by which the next successful run is due; 0 in external and run-once modes and with SCAN_TIMEOUT=0.", measure.UnitSeconds),
 		next: measure.NewGauge("next_run_timestamp_seconds",
 			"Unix time the interval scheduler next starts a scan; 0 in external and run-once modes.", measure.UnitSeconds),
-		gap: healthLease(cfg.Mode, cfg.Interval, cfg.PhaseTimeout),
+		watch: newPhaseWatch(),
+		gap:   healthLease(cfg.Mode, cfg.Interval, cfg.PhaseTimeout),
 	}
 	reg.MustRegister(m.runs, m.lastResult, m.phaseDuration, m.info, m.lastOK, m.lastRun,
 		m.lastSuccess, m.groups, m.duplicateFiles, m.redundantBytes, m.summaryRecognized,
-		m.filesProcessed, m.reclaimedBytes, m.deadline, m.next)
+		m.filesProcessed, m.reclaimedBytes, m.deadline, m.next, m.watch.started)
 	m.summaryRecognized.Set(1)
 	m.info.Set(cfg.Mode.String(), cfg.Action.String())
 	lastSuccess := start

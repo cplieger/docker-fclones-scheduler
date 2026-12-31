@@ -48,7 +48,7 @@ func dispatch() int {
 		}
 		return 0
 	case "scan":
-		return runClient(socketPath)
+		return scanCommand(os.Args[2:])
 	default:
 		setupLogger()
 		// Named by position, never by its text: a secret expansion can land in
@@ -178,7 +178,7 @@ func runOnce(ctx context.Context, rep *reporter, cfg *config) error {
 		"uid", os.Getuid(), "mode", cfg.Mode, "target", cfg.ScanPath, "action", cfg.Action,
 		"phase_timeout", cfg.PhaseTimeout, "metrics_listen_addr", cfg.MetricsListenAddr)
 
-	job := runFclonesJob(ctx, cfg, "once", defaultCommandRunner)
+	job := runFclonesJob(ctx, cfg, "once", defaultCommandRunner, rep.metrics.watch)
 	rep.report(ctx.Err(), &job)
 	switch outcome := classifyRunOnceOutcome(job.ran, job.err, ctx.Err()); outcome {
 	case runOnceFailed:

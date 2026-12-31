@@ -33,7 +33,7 @@ import (
 func TestStartTickerDisabledInExternalMode(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
+		d := &daemon{queue: trigger.NewQueue[scanRequest](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
 
 		done := startTicker(t.Context(), d, time.Millisecond, false, false, time.Time{})
 
@@ -75,7 +75,7 @@ func (l *triggerLog) snapshot() []string {
 func startRecordingExecutor(t *testing.T, d *daemon) *triggerLog {
 	t.Helper()
 	rec := &triggerLog{}
-	go trigger.Execute(t.Context(), d.queue, func(_ context.Context, trig string, _ struct{}) trigger.Result {
+	go trigger.Execute(t.Context(), d.queue, func(_ context.Context, trig string, _ scanRequest) trigger.Result {
 		rec.append(trig)
 		return trigger.Result{OK: true}
 	})
@@ -100,7 +100,7 @@ func bootTicker(t *testing.T, d *daemon, interval time.Duration) {
 func TestStartTickerFiresStartupScanWhenDue(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
+		d := &daemon{queue: trigger.NewQueue[scanRequest](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
 		rec := startRecordingExecutor(t, d)
 
 		bootTicker(t, d, time.Hour)
@@ -130,7 +130,7 @@ func TestStartTickerSkipsStartupScanWhenNotDue(t *testing.T) {
 		t.Run("last scan ok "+strconv.FormatBool(ok), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				d := &daemon{queue: trigger.NewQueue[struct{}](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
+				d := &daemon{queue: trigger.NewQueue[scanRequest](queueCapacity), stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run"))}
 				if err := d.stamp.Record(ok); err != nil {
 					t.Fatalf("Record: %v", err)
 				}
@@ -504,7 +504,7 @@ func TestStartTickerReportsTheNextRun(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				log := &nextRunLog{}
 				d := &daemon{
-					queue: trigger.NewQueue[struct{}](queueCapacity), nextRun: log.report,
+					queue: trigger.NewQueue[scanRequest](queueCapacity), nextRun: log.report,
 					stamp: scheduler.NewStamp(filepath.Join(t.TempDir(), "last-run")),
 				}
 				if tt.recent {

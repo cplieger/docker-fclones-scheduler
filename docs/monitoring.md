@@ -29,6 +29,7 @@ Every series starts with `fclones_scheduler_`. After a restart, the last run's t
 | `last_run_timestamp_seconds` | gauge | | Unix time the last run completed, 0 before the first |
 | `last_success_timestamp_seconds` | gauge | | Unix time the last run succeeded, 0 until a success is known |
 | `phase_duration_seconds` | gauge | `phase` | How long `scan` or `action` took the last time it ran |
+| `phase_started_timestamp_seconds` | gauge | `phase` | Unix time the phase that runs now started, 0 for one that does not run |
 | `duplicate_groups` | gauge | | Duplicate groups in the last scan report |
 | `duplicate_files` | gauge | | Duplicate files in the last scan report, keepers left out |
 | `redundant_bytes` | gauge | | Bytes those duplicates take up |
@@ -42,6 +43,8 @@ Every series starts with `fclones_scheduler_`. After a restart, the last run's t
 
 The run deadline is the last success, or the start when the record on `/cache` shows no success, plus twice `SCAN_INTERVAL` and twice `SCAN_TIMEOUT`. A failed run leaves it where it was. It reads 0 with an outside scheduler, with `SCAN_INTERVAL=0` and with `SCAN_TIMEOUT=0`.
 
+To see how long the phase that runs now has been at work, in minutes, ask Prometheus for `(time() - (fclones_scheduler_phase_started_timestamp_seconds > 0)) / 60`. It answers nothing while no scan runs.
+
 The next scheduled scan starts one `SCAN_INTERVAL`, at least one second, after the last scheduled scan ended, or at the start itself when that time had already passed. A triggered scan does not move it. `next_run_timestamp_seconds` reads 0 with an outside scheduler and with `SCAN_INTERVAL=0`.
 
 `result` is one of `success`, `exec_error`, `timeout`, `decode_error`, `action_no_op`, `start_error` and `lock_error`. The page also carries the Go runtime and process families (`go_*`, `process_*`) under the names Go's official Prometheus client uses, so stock Go dashboards work.
@@ -52,7 +55,7 @@ The container log is logfmt with UTC times. Every line of one run carries the sa
 
 ### The run finished record
 
-Each completed run, scheduled or triggered, logs one `run finished` line at INFO. It is the only line the log alert rules read, so they need `LOG_LEVEL` at `info` or `debug`. A run skipped because another container held the scan lock, and a run a stop signal interrupted, write no record. A stopped run whose fclones process group survived the SIGKILL is a failed run and writes one with `result=exec_error`.
+Each completed run, scheduled or triggered, logs one `run finished` line at INFO. It is the only line the log alert rules read, so they need `LOG_LEVEL` at `info` or `debug`. A run skipped because another container held the scan lock, and a run that a stop signal or `wrapper scan --stop` interrupted, write no record. A stopped run whose fclones process group survived the SIGKILL is a failed run and writes one with `result=exec_error`.
 
 | Field | Present | Meaning |
 | --- | --- | --- |
@@ -76,6 +79,9 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `container started (built-in scheduling)` or `(external scheduling)` | INFO | `mode`, `interval`, `target`, `action`, `startup_scan` |
 | `cache.folder.reach_wide` | WARN | `reach`, who besides its owner can reach `/cache` by the folder's mode or access list, or `reach unproven`, with any classes seen, when that could not be shown. Logged once at start, and it does not stop the start. When it names who can reach the folder, remove that access on the host folder unless another user needs it. For `reach unproven`, check the folder's filesystem and access list |
 | `scan starting` | INFO | `target`, `args`, `timeout` |
+| `run.phase.running` | INFO | `phase` and `duration_s`, once every ten minutes while the scan or its action goes on |
+| `scan.stop.asked` | INFO | none. Somebody ran `wrapper scan --stop`. The stopped phase then logs `scan interrupted` or `action interrupted` with the `cause` |
+| `scan.stopped.waiting` | INFO | `trigger`, of a scan that waited and was dropped |
 | `scan complete` | INFO | `duration_s`, `groups`, `duplicate_files`, `redundant_human`, `duplicates_found` |
 | `duplicate file` | INFO | `group`, `keeper`, `duplicate`, `size` |
 | `action complete` | INFO | `action`, `duration_s`, `files_deduped`, `bytes_reclaimed`, `reclaimed_human`, `reclaimed_estimated` |

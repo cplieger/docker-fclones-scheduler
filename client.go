@@ -16,6 +16,44 @@ import (
 // stream); this file only submits the request and reports the result. The
 // client never touches the health marker; the daemon writes it.
 
+// scanCommand is `scan`, which starts a scan and waits for it, and
+// `scan --stop`, which ends the one that runs. Anything else ends with 2, so a
+// misspelled --stop starts no scan.
+func scanCommand(args []string) int {
+	switch {
+	case len(args) == 0:
+		return runClient(socketPath)
+	case len(args) == 1 && args[0] == "--stop":
+		return stopClient(socketPath)
+	default:
+		setupLogger()
+		slog.Error("unknown argument for scan", logKeyOutcome, "bad_argument", "valid", "--stop, or none")
+		return 2
+	}
+}
+
+// stopClient ends the scan that runs in the daemon at socketPath, and those that
+// wait, and returns 0 once they are over.
+func stopClient(socketPath string) int {
+	setupLogger()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	final, err := trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
+	if err == nil && !final.OK {
+		err = errors.New(final.Reason)
+	}
+	if err != nil {
+		slog.Error("scan not stopped", "error", err)
+		return 1
+	}
+	if final.Reason != "" {
+		slog.Info("nothing to stop", "reason", final.Reason)
+		return 0
+	}
+	slog.Info("scan stopped")
+	return 0
+}
+
 // runClient performs one triggered run via the daemon at socketPath and
 // returns the process exit code: 0 on success (including the documented
 // cross-container lock-skip tolerance), 1 on failure (including a rejected
@@ -28,7 +66,7 @@ func runClient(socketPath string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	final, err := trigger.Submit(ctx, socketPath, struct{}{}, func(ev trigger.Event) {
+	final, err := trigger.Submit(ctx, socketPath, scanRequest{}, func(ev trigger.Event) {
 		switch ev.Kind {
 		case trigger.EventQueued:
 			slog.Info("triggered scan accepted")
@@ -49,7 +87,7 @@ func runClient(socketPath string) int {
 		slog.Error("cannot send scan request", "error", err)
 		return 1
 	case errors.Is(err, context.Canceled):
-		slog.Warn("interrupted while waiting for the scan; it continues in the daemon")
+		slog.Warn("interrupted while waiting for the scan; it continues in the daemon", "hint", "scan --stop ends it")
 		return 1
 	case err != nil:
 		slog.Error("connection lost before the run completed (daemon stopped?)", "error", err)

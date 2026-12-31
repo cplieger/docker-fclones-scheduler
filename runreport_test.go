@@ -134,7 +134,7 @@ func runThrough(t *testing.T, p *runPath) pathRun {
 		cfg.PhaseTimeout = 300 * time.Millisecond
 	}
 
-	rep := runFclonesJob(ctx, cfg, triggerInterval, fakeFclones(p.scan, p.action))
+	rep := runFclonesJob(ctx, cfg, triggerInterval, fakeFclones(p.scan, p.action), newPhaseWatch())
 	r, reg := testReporterOn(t, st, cfg)
 	completed, _ := r.report(ctx.Err(), &rep)
 	if completed != p.completed {

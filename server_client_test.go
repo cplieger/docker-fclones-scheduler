@@ -21,8 +21,8 @@ func startTestDaemon(t *testing.T, out trigger.Result) string {
 	if err != nil {
 		t.Fatalf("ownersock.Listen: %v", err)
 	}
-	q := trigger.NewQueue[struct{}](queueCapacity)
-	srv := &trigger.Server[struct{}]{Queue: q}
+	q := trigger.NewQueue[scanRequest](queueCapacity)
+	srv := &trigger.Server[scanRequest]{Queue: q}
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
@@ -80,9 +80,9 @@ func TestRunClient_QueueClosedExitsOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ownersock.Listen: %v", err)
 	}
-	q := trigger.NewQueue[struct{}](queueCapacity)
+	q := trigger.NewQueue[scanRequest](queueCapacity)
 	q.Close() // shutting down: submissions rejected with a reason
-	srv := &trigger.Server[struct{}]{Queue: q}
+	srv := &trigger.Server[scanRequest]{Queue: q}
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
