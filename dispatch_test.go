@@ -49,7 +49,7 @@ func TestDispatch_unknownSubcommandOmitsOperand(t *testing.T) {
 	if line == "" {
 		t.Fatalf("stderr = %q, want an unknown subcommand record", out)
 	}
-	for _, want := range []string{"level=ERROR", "position=1", `valid="daemon, scan, health"`, "outcome=bad_subcommand"} {
+	for _, want := range []string{"level=ERROR", "position=1", `valid="daemon, scan, health, version"`, "outcome=bad_subcommand"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("unknown subcommand record = %q, want %s", line, want)
 		}

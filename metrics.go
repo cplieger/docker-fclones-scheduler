@@ -14,10 +14,6 @@ import (
 // metricsPrefix names every series on the metrics page.
 const metricsPrefix = "fclones_scheduler"
 
-// version is the release this binary is, stamped by the Dockerfile's
-// BUILD_VERSION build argument; an unstamped build reports "dev".
-var version = "dev"
-
 // The two phases of a run, as log lines and the phase label name them.
 const (
 	phaseScan   = "scan"
