@@ -519,7 +519,11 @@ func runFclonesAction(ctx context.Context, cfg *config, reportPath string, repor
 	}
 
 	if ctx.Err() != nil {
-		log.Info("action skipped, shutting down", logKeyOutcome, outcomeShutdown)
+		event, cause := "action skipped, shutting down", context.Cause(ctx)
+		if errors.Is(cause, errStoppedByHand) {
+			event = "action skipped, stopped by hand"
+		}
+		log.Info(event, logKeyOutcome, outcomeShutdown, "cause", cause)
 		return act, nil
 	}
 

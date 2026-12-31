@@ -161,14 +161,14 @@ func TestStopper_order(t *testing.T) {
 	t.Run("answered before the server says it took it", func(t *testing.T) {
 		t.Parallel()
 		var s stopper
-		if found, stuck := s.answer(1); found || stuck {
-			t.Errorf("answer = %v, %v with nothing running", found, stuck)
+		if ended, outlived := s.answer(1); ended || outlived {
+			t.Errorf("answer = %v, %v with nothing running", ended, outlived)
 		}
-		ctx, end, ok := s.begin(t.Context(), 2)
+		ctx, end, ok := s.begin(t.Context())
 		if !ok {
 			t.Fatal("a scan asked for after the stop was refused")
 		}
-		s.stop(1)
+		s.accepted(1)
 		if ctx.Err() != nil {
 			t.Error("a stop ended a scan that was asked for after it")
 		}
@@ -179,51 +179,73 @@ func TestStopper_order(t *testing.T) {
 	t.Run("two stops with a scan between them", func(t *testing.T) {
 		t.Parallel()
 		var s stopper
-		ctx, end, _ := s.begin(t.Context(), 1)
-		s.stop(4) // the server tells of the later one first
-		s.stop(2)
+		ctx, end, _ := s.begin(t.Context())
+		s.accepted(2) // the server tells of the later one first
 		if !errors.Is(context.Cause(ctx), errStoppedByHand) || !end(nil) {
 			t.Errorf("cause = %v, want errStoppedByHand", context.Cause(ctx))
 		}
-		if found, _ := s.answer(2); !found {
-			t.Error("the first stop found nothing, and it ended a scan")
+		if ended, _ := s.answer(1); !ended {
+			t.Error("the first stop tells of nothing, and a scan was ended")
 		}
-		if _, _, ok := s.begin(t.Context(), 3); ok {
+		if _, _, ok := s.begin(t.Context()); ok {
 			t.Error("the scan before the second stop started")
 		}
-		if found, _ := s.answer(4); !found {
-			t.Error("the second stop found nothing, and it dropped a scan")
+		s.accepted(1)
+		if ended, _ := s.answer(2); !ended {
+			t.Error("the second stop tells of nothing, and a scan was refused")
 		}
-		if _, end, ok := s.begin(t.Context(), 5); !ok {
-			t.Error("no scan starts after the stops")
-		} else {
-			end(nil)
+		_, end, ok := s.begin(t.Context())
+		if !ok {
+			t.Fatal("no scan starts after the stops")
+		}
+		end(nil)
+		if len(s.calls) != 0 || s.waiting != 0 {
+			t.Errorf("left over: %v, %d waiting", s.calls, s.waiting)
 		}
 	})
-	t.Run("a scan that fails at its stop", func(t *testing.T) {
+	t.Run("a scan that starts before the server tells of the stop behind it", func(t *testing.T) {
 		t.Parallel()
 		var s stopper
-		_, end, _ := s.begin(t.Context(), 1)
-		s.stop(2)
-		if !end(scheduler.ErrGroupSurvived) {
-			t.Error("it does not count as stopped")
+		ctx, end, _ := s.begin(t.Context())
+		s.accepted(1)
+		if ctx.Err() == nil {
+			t.Error("the scan goes on, and the stop behind it waits for hours")
 		}
-		if found, stuck := s.answer(2); !found || !stuck {
-			t.Errorf("answer = %v, %v, want both: a process still runs", found, stuck)
-		}
-		if _, stuck := s.answer(3); stuck {
-			t.Error("the next stop tells of the same process again")
-		}
+		end(nil)
 	})
+	for name, tc := range map[string]struct {
+		err               error
+		stopped, outlived bool
+	}{
+		"ended":                     {stopped: true},
+		"a process outlives it":     {err: scheduler.ErrGroupSurvived, stopped: true, outlived: true},
+		"it had failed just before": {err: errors.New("scan timeout exceeded")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var s stopper
+			_, end, _ := s.begin(t.Context())
+			s.accepted(1)
+			if got := end(tc.err); got != tc.stopped {
+				t.Errorf("stopped = %v, want %v", got, tc.stopped)
+			}
+			if _, outlived := s.answer(1); outlived != tc.outlived {
+				t.Errorf("outlived = %v, want %v", outlived, tc.outlived)
+			}
+			if _, outlived := s.answer(2); outlived {
+				t.Error("the next stop tells of the same process again")
+			}
+		})
+	}
 	t.Run("a stop after the end", func(t *testing.T) {
 		t.Parallel()
 		var s stopper
-		_, end, _ := s.begin(t.Context(), 1)
+		_, end, _ := s.begin(t.Context())
 		if end(nil) {
 			t.Error("stopped = true")
 		}
-		s.stop(2)
-		if found, _ := s.answer(2); found {
+		s.accepted(1)
+		if ended, _ := s.answer(1); ended {
 			t.Error("a stop claims a scan that was over")
 		}
 	})
@@ -246,8 +268,9 @@ func TestScanStopEmptiesAFullQueue(t *testing.T) {
 				t.Errorf("a stopped scan ended with %+v", ev)
 			}
 		}
-		if n := begun.Load(); n != 1 {
-			t.Errorf("scans started = %d, want 1", n)
+		// The one behind may begin before the command asks again.
+		if n := begun.Load(); n > 2 {
+			t.Errorf("scans started = %d, want 2 at most", n)
 		}
 	})
 	if strings.Contains(out, "level=ERROR") {

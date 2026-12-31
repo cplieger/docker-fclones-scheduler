@@ -99,18 +99,18 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 		OnAccepted: func(req scanRequest) {
 			if req.Stop {
 				slog.Info("scan.stop.asked")
-				d.stops.stop(req.number)
+				d.stops.accepted(req.id)
 				return
 			}
 			slog.Info("triggered scan queued")
 		},
-		// A stop works beside a full queue too: it empties it, and the command
-		// asks again.
+		// A stop works beside a full queue too: it makes room, and the command asks
+		// again.
 		OnRejected: func(req scanRequest, err error) {
 			reason := "shutting down"
 			if errors.Is(err, trigger.ErrFull) {
 				if req.Stop {
-					d.stops.stop(req.number)
+					d.stops.refused()
 					return
 				}
 				reason = "queue full"
@@ -230,7 +230,7 @@ func (d *daemon) reportNextRun(next time.Time) {
 // submission (queue full, or shutdown racing the tick) is logged and
 // skipped: the next interval provides freshness.
 func (d *daemon) tick(trig string) {
-	j := trigger.NewJob(trig, newScanRequest())
+	j := trigger.NewJob(trig, scanRequest{})
 	if err := d.queue.Submit(j); err != nil {
 		slog.Warn("scheduled scan skipped", "trigger", trig, "reason", err)
 		return
@@ -250,7 +250,7 @@ func (d *daemon) run(ctx context.Context, trig string, req scanRequest) trigger.
 		return d.answerStop(req)
 	}
 	start := time.Now()
-	runCtx, end, ok := d.stops.begin(ctx, req.number)
+	runCtx, end, ok := d.stops.begin(ctx)
 	if !ok {
 		slog.Info("scan.stopped.waiting", "trigger", trig)
 		return trigger.Result{Reason: errStoppedByHand.Error()}
@@ -274,10 +274,10 @@ func (d *daemon) run(ctx context.Context, trig string, req scanRequest) trigger.
 }
 
 func (d *daemon) answerStop(req scanRequest) trigger.Result {
-	switch found, stuck := d.stops.answer(req.number); {
-	case stuck:
+	switch ended, outlived := d.stops.answer(req.id); {
+	case outlived:
 		return trigger.Result{Reason: reasonOutlived}
-	case !found:
+	case !ended:
 		return trigger.Result{OK: true, Reason: reasonNothingRan}
 	default:
 		return trigger.Result{OK: true}

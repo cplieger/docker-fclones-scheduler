@@ -41,7 +41,7 @@ func stopClient(socketPath string) int {
 	defer stop()
 	final, err := trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
 	for err == nil && final.Refusal == trigger.RefusalQueueFull && ctx.Err() == nil {
-		// The scans that fill the queue are being dropped.
+		// The daemon has ended the scan that runs, so there is room soon.
 		time.Sleep(100 * time.Millisecond)
 		final, err = trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
 	}

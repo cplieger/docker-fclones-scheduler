@@ -80,7 +80,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `cache.folder.reach_wide` | WARN | `reach`, who besides its owner can reach `/cache` by the folder's mode or access list, or `reach unproven`, with any classes seen, when that could not be shown. Logged once at start, and it does not stop the start. When it names who can reach the folder, remove that access on the host folder unless another user needs it. For `reach unproven`, check the folder's filesystem and access list |
 | `scan starting` | INFO | `target`, `args`, `timeout` |
 | `run.phase.running` | INFO | `phase` and `duration_s`, once every ten minutes while the scan or its action goes on |
-| `scan.stop.asked` | INFO | none. Somebody ran `wrapper scan --stop`. The stopped phase then logs `scan interrupted` or `action interrupted` with the `cause` |
+| `scan.stop.asked` | INFO | none. Somebody ran `wrapper scan --stop`. The stopped phase then logs `scan interrupted` or `action interrupted` with the `cause`, and a scan stopped just before its action logs `action skipped, stopped by hand` |
 | `scan.stopped.waiting` | INFO | `trigger`, of a scan that waited and was dropped |
 | `scan complete` | INFO | `duration_s`, `groups`, `duplicate_files`, `redundant_human`, `duplicates_found` |
 | `duplicate file` | INFO | `group`, `keeper`, `duplicate`, `size` |
