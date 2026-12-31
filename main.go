@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cplieger/go/core/lifecycle"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/go/scheduler/v3"
@@ -21,6 +22,9 @@ import (
 // `scan` triggers one run via the daemon's socket, and anything else
 // (including no argument) runs the long-lived process that owns all runs.
 func main() {
+	if versionCommand(os.Args[1:], os.Stdout) {
+		return
+	}
 	// Checked before the logger is configured because RunProbe calls os.Exit.
 	if len(os.Args) > 1 && os.Args[1] == "health" {
 		health.RunProbe(healthMarkerPath, health.WithMaxAge(probeLease()))
@@ -53,7 +57,7 @@ func dispatch() int {
 		setupLogger()
 		// Named by position, never by its text: a secret expansion can land in
 		// the command slot.
-		slog.Error("unknown subcommand", "position", 1, logKeyOutcome, "bad_subcommand", "valid", "daemon, scan, health")
+		slog.Error("unknown subcommand", "position", 1, logKeyOutcome, "bad_subcommand", "valid", "daemon, scan, health, version")
 		return 2
 	}
 }
@@ -151,6 +155,7 @@ var errStartStopped = errors.New("start stopped by a signal")
 // a passing check is serve's.
 func bootstrap(ctx context.Context) (config, error) {
 	setupLogger()
+	lifecycle.Begin(nil, "docker-fclones-scheduler", version)
 
 	cfg, err := loadConfig()
 	if err != nil {
