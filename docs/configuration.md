@@ -58,7 +58,7 @@ To end the scan that runs, without stopping the container, run this command:
 docker exec fclones /app/wrapper scan --stop
 ```
 
-It works in both long-running modes, for a scheduled scan too, and also drops every scan that waits. It returns once they are over, with exit code 0, also when no scan was running. A `scan` command that waited for one of them exits non-zero. The stopped scan counts as interrupted, neither a success nor a failure, and the schedule goes on with the next one. What an action has already linked or removed by then stays so. Any other word after `scan` is refused with exit code 2.
+It works in both long-running modes, for a scheduled scan too, and also drops every scan that waits. It returns once they are over, with exit code 0, also when no scan was running. A `scan` command that waited for one of them exits non-zero. The stopped scan counts as interrupted, neither a success nor a failure. The schedule goes on one `SCAN_INTERVAL` later, or right after a restart. What an action has already linked or removed by then stays so. If a `link` was just replacing a copy, that one can be left under a [temporary name](how-it-works.md#a-run-has-two-phases), as after any stop. Any other word after `scan` is refused with exit code 2.
 
 ### One scan, then exit
 

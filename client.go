@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/cplieger/go/scheduler/v3/trigger"
 )
@@ -39,6 +40,11 @@ func stopClient(socketPath string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	final, err := trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
+	for err == nil && final.Refusal == trigger.RefusalQueueFull && ctx.Err() == nil {
+		// The scans that fill the queue are being dropped.
+		time.Sleep(100 * time.Millisecond)
+		final, err = trigger.Submit(ctx, socketPath, scanRequest{Stop: true}, nil)
+	}
 	if err == nil && !final.OK {
 		err = errors.New(final.Reason)
 	}

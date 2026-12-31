@@ -24,9 +24,8 @@ func newPhaseWatch() phaseWatch {
 func (w phaseWatch) begin(log *slog.Logger, phase string) (end func()) {
 	start := time.Now()
 	w.started.Set(unixSeconds(start), phase)
-	over, stopped := make(chan struct{}), make(chan struct{})
+	over := make(chan struct{})
 	go func() {
-		defer close(stopped)
 		tick := time.NewTicker(phaseLogEvery)
 		defer tick.Stop()
 		for {
@@ -39,8 +38,8 @@ func (w phaseWatch) begin(log *slog.Logger, phase string) (end func()) {
 		}
 	}()
 	return func() {
+		// Without a wait: a log that takes no line must not hold up the run.
 		close(over)
-		<-stopped
 		w.started.Set(0, phase)
 	}
 }

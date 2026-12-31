@@ -99,10 +99,23 @@ func runDaemon(ctx context.Context, cfg *config, st *health.Status, rep *reporte
 		OnAccepted: func(req scanRequest) {
 			if req.Stop {
 				slog.Info("scan.stop.asked")
-				d.stops.accepted()
+				d.stops.stop(req.number)
 				return
 			}
 			slog.Info("triggered scan queued")
+		},
+		// A stop works beside a full queue too: it empties it, and the command
+		// asks again.
+		OnRejected: func(req scanRequest, err error) {
+			reason := "shutting down"
+			if errors.Is(err, trigger.ErrFull) {
+				if req.Stop {
+					d.stops.stop(req.number)
+					return
+				}
+				reason = "queue full"
+			}
+			slog.Warn("trigger request rejected", "reason", reason)
 		},
 	}
 	served := make(chan struct{})
@@ -217,7 +230,7 @@ func (d *daemon) reportNextRun(next time.Time) {
 // submission (queue full, or shutdown racing the tick) is logged and
 // skipped: the next interval provides freshness.
 func (d *daemon) tick(trig string) {
-	j := trigger.NewJob(trig, scanRequest{})
+	j := trigger.NewJob(trig, newScanRequest())
 	if err := d.queue.Submit(j); err != nil {
 		slog.Warn("scheduled scan skipped", "trigger", trig, "reason", err)
 		return
@@ -234,30 +247,41 @@ func (d *daemon) tick(trig string) {
 // no success and no failure.
 func (d *daemon) run(ctx context.Context, trig string, req scanRequest) trigger.Result {
 	if req.Stop {
-		if !d.stops.answered() {
-			return trigger.Result{OK: true, Reason: reasonNothingRan}
-		}
-		return trigger.Result{OK: true}
+		return d.answerStop(req)
 	}
 	start := time.Now()
-	ctx, end, ok := d.stops.begin(ctx)
+	runCtx, end, ok := d.stops.begin(ctx, req.number)
 	if !ok {
 		slog.Info("scan.stopped.waiting", "trigger", trig)
 		return trigger.Result{Reason: errStoppedByHand.Error()}
 	}
-	defer end()
 
-	rep := runFclonesJob(ctx, d.cfg, trig, d.newCmd, d.reporter.metrics.watch)
-	d.recordOutcome(ctx.Err(), &rep)
+	rep := runFclonesJob(runCtx, d.cfg, trig, d.newCmd, d.reporter.metrics.watch)
+	stopped, ctxErr := end(rep.err), ctx.Err()
+	if stopped {
+		ctxErr = context.Canceled
+	}
+	d.recordOutcome(ctxErr, &rep)
 
 	out := trigger.Result{OK: rep.err == nil, Duration: time.Since(start)}
 	switch {
-	case rep.err == nil && errors.Is(context.Cause(ctx), errStoppedByHand):
+	case stopped && rep.err == nil:
 		out.OK, out.Reason = false, errStoppedByHand.Error()
 	case !rep.ran && rep.err == nil:
 		out.Reason = "skipped: scan lock held by another process sharing /cache"
 	}
 	return out
+}
+
+func (d *daemon) answerStop(req scanRequest) trigger.Result {
+	switch found, stuck := d.stops.answer(req.number); {
+	case stuck:
+		return trigger.Result{Reason: reasonOutlived}
+	case !found:
+		return trigger.Result{OK: true, Reason: reasonNothingRan}
+	default:
+		return trigger.Result{OK: true}
+	}
 }
 
 // recordOutcome reports a finished run through the reporter and, for the

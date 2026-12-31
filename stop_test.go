@@ -154,35 +154,104 @@ func TestScanRefusesAnUnknownArgument(t *testing.T) {
 	}
 }
 
-// TestStopper_order holds the two orders in which a stop and its answer can come.
+// TestStopper_order holds every order in which the queue and the server can bring a
+// stop, beside the scans before and after it.
 func TestStopper_order(t *testing.T) {
-	var s stopper
-	if s.answered() {
-		t.Error("answered = true with nothing running")
-	}
-	ctx, end, ok := s.begin(t.Context())
-	if !ok {
-		t.Fatal("a scan asked for after the stop was refused")
-	}
-	s.accepted() // of the stop answered above
-	if ctx.Err() != nil {
-		t.Error("a stop ended a scan that was asked for after it")
-	}
-	s.accepted()
-	if !errors.Is(context.Cause(ctx), errStoppedByHand) {
-		t.Errorf("cause = %v, want errStoppedByHand", context.Cause(ctx))
-	}
-	end()
-	if _, _, ok := s.begin(t.Context()); ok {
-		t.Error("a scan that waited started beside a stop")
-	}
-	if !s.answered() {
-		t.Error("answered = false after a stop that ended two")
-	}
-	if _, end, ok := s.begin(t.Context()); !ok {
-		t.Error("no scan starts after the stop")
-	} else {
-		end()
+	t.Parallel()
+	t.Run("answered before the server says it took it", func(t *testing.T) {
+		t.Parallel()
+		var s stopper
+		if found, stuck := s.answer(1); found || stuck {
+			t.Errorf("answer = %v, %v with nothing running", found, stuck)
+		}
+		ctx, end, ok := s.begin(t.Context(), 2)
+		if !ok {
+			t.Fatal("a scan asked for after the stop was refused")
+		}
+		s.stop(1)
+		if ctx.Err() != nil {
+			t.Error("a stop ended a scan that was asked for after it")
+		}
+		if end(nil) {
+			t.Error("a scan that went to its end counts as stopped")
+		}
+	})
+	t.Run("two stops with a scan between them", func(t *testing.T) {
+		t.Parallel()
+		var s stopper
+		ctx, end, _ := s.begin(t.Context(), 1)
+		s.stop(4) // the server tells of the later one first
+		s.stop(2)
+		if !errors.Is(context.Cause(ctx), errStoppedByHand) || !end(nil) {
+			t.Errorf("cause = %v, want errStoppedByHand", context.Cause(ctx))
+		}
+		if found, _ := s.answer(2); !found {
+			t.Error("the first stop found nothing, and it ended a scan")
+		}
+		if _, _, ok := s.begin(t.Context(), 3); ok {
+			t.Error("the scan before the second stop started")
+		}
+		if found, _ := s.answer(4); !found {
+			t.Error("the second stop found nothing, and it dropped a scan")
+		}
+		if _, end, ok := s.begin(t.Context(), 5); !ok {
+			t.Error("no scan starts after the stops")
+		} else {
+			end(nil)
+		}
+	})
+	t.Run("a scan that fails at its stop", func(t *testing.T) {
+		t.Parallel()
+		var s stopper
+		_, end, _ := s.begin(t.Context(), 1)
+		s.stop(2)
+		if !end(scheduler.ErrGroupSurvived) {
+			t.Error("it does not count as stopped")
+		}
+		if found, stuck := s.answer(2); !found || !stuck {
+			t.Errorf("answer = %v, %v, want both: a process still runs", found, stuck)
+		}
+		if _, stuck := s.answer(3); stuck {
+			t.Error("the next stop tells of the same process again")
+		}
+	})
+	t.Run("a stop after the end", func(t *testing.T) {
+		t.Parallel()
+		var s stopper
+		_, end, _ := s.begin(t.Context(), 1)
+		if end(nil) {
+			t.Error("stopped = true")
+		}
+		s.stop(2)
+		if found, _ := s.answer(2); found {
+			t.Error("a stop claims a scan that was over")
+		}
+	})
+}
+
+// TestScanStopEmptiesAFullQueue is a stop that finds no room in the queue.
+func TestScanStopEmptiesAFullQueue(t *testing.T) {
+	out := stderrOf(t, func() {
+		_, begun := startStoppable(t)
+		ended := []<-chan trigger.Event{askScan(t)}
+		waitUntil(t, "the first scan runs", func() bool { return begun.Load() == 1 })
+		for range queueCapacity {
+			ended = append(ended, askScan(t))
+		}
+		if code := stopClient(socketPath); code != 0 {
+			t.Errorf("scan --stop = %d, want 0", code)
+		}
+		for _, e := range ended {
+			if ev := <-e; ev.OK {
+				t.Errorf("a stopped scan ended with %+v", ev)
+			}
+		}
+		if n := begun.Load(); n != 1 {
+			t.Errorf("scans started = %d, want 1", n)
+		}
+	})
+	if strings.Contains(out, "level=ERROR") {
+		t.Errorf("the stop was told as a fault:\n%s", out)
 	}
 }
 
