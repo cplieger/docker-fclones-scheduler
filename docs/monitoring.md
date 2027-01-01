@@ -95,7 +95,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `fclones report decode failed; failing the run` | ERROR | `error`, with `outcome=decode_error` |
 | `httpserver.ops_hosts.dropped` | WARN | `setting`, and `positions`, counted from 1, of the entries no `Host` can match |
 | `httpserver.host.refused` | WARN | `host`, `reason`, `remote`, for a request whose `Host` `ALLOWED_HOSTS` does not list |
-| `http` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
+| `httpserver.request.answered` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
 On these lines `result` holds fclones' own summary text, not the run's result. The `duplicate file` lines stop at 500 pairs or 64 KB per scan, taken from the first 100 groups. A `duplicate pairs truncated` line then gives the full totals, and the action still gets every duplicate in the report.
 

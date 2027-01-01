@@ -44,7 +44,7 @@ func TestLoadConfigReadsTheOpsSettings(t *testing.T) {
 }
 
 // TestServeOpsLogsStraysButNotScrapes pins the listener's access log: a
-// scrape and a probe log at Debug, any other path one INFO "http" line.
+// scrape and a probe log at Debug, any other path one INFO line.
 func TestServeOpsLogsStraysButNotScrapes(t *testing.T) {
 	rec := capture.Default(t)
 	st := health.NewStatus()
