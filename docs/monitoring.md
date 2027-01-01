@@ -93,7 +93,7 @@ These lines are for reading a run by hand. No alert rule reads them.
 | `scan failed`, `action failed` | ERROR | `error`, `stderr`, action `stdout`, with `outcome=exec_error` |
 | `scan timeout exceeded`, `action timeout exceeded` | ERROR | `timeout`, `duration`, `stderr`, action `stdout`, with `outcome=timeout` |
 | `fclones report decode failed; failing the run` | ERROR | `error`, with `outcome=decode_error` |
-| `httpserver.ops_hosts.dropped` | WARN | `setting`, and `positions`, counted from 1, of the entries no `Host` can match |
+| `httpserver.ops_hosts.dropped` | WARN | `setting`, `positions`, counted from 1, of the entries no `Host` can match, and `detail` |
 | `httpserver.host.refused` | WARN | `host`, `reason`, `remote`, for a request whose `Host` `ALLOWED_HOSTS` does not list |
 | `httpserver.request.answered` | INFO, or DEBUG for `/metrics`, `/healthz` and `/readyz` | `method`, `path`, `status`, `duration_ms`, `request_id`, one line per request to the metrics listener |
 
