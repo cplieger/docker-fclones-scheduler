@@ -108,7 +108,7 @@ With the built-in schedule, the container also turns unhealthy after 30 hours wi
 
 - The container restarts in a loop with `cache directory verification failed`. `/cache` is missing, a symlink or a file, belongs to another user, is read-only, or its filesystem is full. [The cache folder](docs/configuration.md#the-cache-folder) gives the fix for each kind of mount.
 - A run fails with `action reclaimed nothing`. The container's user cannot write to the scanned folder, or, for `dedupe`, the filesystem has no reflink support.
-- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name to `ALLOWED_HOSTS`.
+- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver.host.refused` with the `host` it sent. Add that name to `ALLOWED_HOSTS`.
 - The container shows unhealthy during a long first scan. Raise `start_period`, as [Configuration](docs/configuration.md#a-slow-first-scan) shows.
 
 [Troubleshooting](docs/troubleshooting.md) explains the 30 hours and lists more failures with their fixes.

@@ -182,7 +182,7 @@ The value is a `host:port` or `:port` address, read once at start. Empty, the de
 
 The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as the compose service name `fclones` in `http://fclones:9469/metrics`, has to be listed in `ALLOWED_HOSTS`, and any other name gets `403` with the code `host_not_allowed`. This keeps a web page in your browser from reading the port through a name of its own.
 
-Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://fclones`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver: dropped the ops host entries no Host can match` with the entry's position, never its text. The other entries still apply.
+Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://fclones`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver.ops_hosts.dropped` with the entry's position, never its text. The other entries still apply.
 
 With `SCAN_INTERVAL=0` the page exists only while the one run lasts, so a scraper would see the container as down between runs. [Monitoring and alerts](monitoring.md#metrics) lists the series.
 
