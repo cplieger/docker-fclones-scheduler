@@ -69,7 +69,7 @@ func TestServeOpsLogsStraysButNotScrapes(t *testing.T) {
 
 	lines := map[slog.Level][]string{}
 	for _, r := range rec.Records() {
-		if r.Message != "http" {
+		if r.Message != "httpserver.request.answered" {
 			continue
 		}
 		r.Attrs(func(a slog.Attr) bool {
