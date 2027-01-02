@@ -7,7 +7,7 @@ require (
 	github.com/cplieger/go/core v1.0.0-dev.28
 	github.com/cplieger/go/health/v2 v2.1.0-dev.32
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.106
-	github.com/cplieger/go/measure/v3 v3.0.0-dev.9
+	github.com/cplieger/go/measure/v3 v3.0.0-dev.10
 	github.com/cplieger/go/ownersock v1.1.0-dev.25
 	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.41
 	pgregory.net/rapid v1.3.0
