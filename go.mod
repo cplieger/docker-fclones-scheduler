@@ -9,7 +9,7 @@ require (
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.100
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.9
 	github.com/cplieger/go/ownersock v1.1.0-dev.25
-	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.39
+	github.com/cplieger/go/scheduler/v3 v3.0.0-dev.41
 	pgregory.net/rapid v1.3.0
 )
 
