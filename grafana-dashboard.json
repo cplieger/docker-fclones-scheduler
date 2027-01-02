@@ -326,7 +326,7 @@
         "spec": {
           "id": 4,
           "title": "fclones Scheduler scrape",
-          "description": "Shows while the FclonesDown alert fires: no scrape has succeeded for 5 minutes, so every other panel is out of date. The tile counts the selected instance and any target that is gone, because the alert for a gone target carries no instance. Needs the rules from alerts/promql.yaml in a ruler that stores its `ALERTS` series beside the metrics, as Prometheus and Mimir do.",
+          "description": "Shows while the FclonesDown alert fires: no scrape has succeeded for 15 minutes, so every other panel is out of date. The tile counts the selected instance and any target that is gone, because the alert for a gone target carries no instance. Needs the rules from alerts/promql.yaml in a ruler that stores its `ALERTS` series beside the metrics, as Prometheus and Mimir do.",
           "links": [],
           "data": {
             "kind": "QueryGroup",

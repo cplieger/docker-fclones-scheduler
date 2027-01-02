@@ -9,37 +9,37 @@ tests:
     interval: 1m
     input_series:
       - series: 'up{job="fclones", instance="fc:9469"}'
-        values: "1 0x10"
+        values: "1 0x20"
     alert_rule_test:
-      - eval_time: 4m
+      - eval_time: 14m
         alertname: FclonesDown
         exp_alerts: []
-      - eval_time: 8m
+      - eval_time: 18m
         alertname: FclonesDown
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               job: fclones
               instance: fc:9469
             exp_annotations:
               summary: "docker-fclones-scheduler is not being scraped"
-              description: "No successful scrape for 5m: the container is stopped, crash-looping or refusing to start, or the scrape cannot reach METRICS_LISTEN_ADDR. Check the container's state and its last ERROR line.\n"
+              description: "No successful scrape for 15m: the container is stopped, crash-looping or refusing to start, or the scrape cannot reach METRICS_LISTEN_ADDR. Check the container's state and its last ERROR line.\n"
 
   - name: a target that is gone pages through the absent arm
     interval: 1m
     input_series:
       - series: 'up{job="other", instance="x:1"}'
-        values: "1x10"
+        values: "1x20"
     alert_rule_test:
-      - eval_time: 6m
+      - eval_time: 16m
         alertname: FclonesDown
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               job: fclones
             exp_annotations:
               summary: "docker-fclones-scheduler is not being scraped"
-              description: "No successful scrape for 5m: the container is stopped, crash-looping or refusing to start, or the scrape cannot reach METRICS_LISTEN_ADDR. Check the container's state and its last ERROR line.\n"
+              description: "No successful scrape for 15m: the container is stopped, crash-looping or refusing to start, or the scrape cannot reach METRICS_LISTEN_ADDR. Check the container's state and its last ERROR line.\n"
 
   - name: FclonesRunFailed holds while the last run failed and clears at the next good run
     interval: 1m
@@ -250,10 +250,10 @@ tests:
     interval: 1m
     input_series:
       - series: 'up{job="fclones", instance="[::1]:9469"}'
-        values: "0x10"
+        values: "0x20"
     promql_expr_test:
       - expr: &down_tile '0 * max((ALERTS{alertname="FclonesDown", alertstate="firing", instance="[::1]:9469"} or ALERTS{alertname="FclonesDown", alertstate="firing", instance=""}))'
-        eval_time: 8m
+        eval_time: 18m
         exp_samples:
           - labels: '{}'
             value: 0
@@ -261,10 +261,10 @@ tests:
     interval: 1m
     input_series:
       - series: 'up{job="other", instance="x:1"}'
-        values: "1x10"
+        values: "1x20"
     promql_expr_test:
       - expr: *down_tile
-        eval_time: 8m
+        eval_time: 18m
         exp_samples:
           - labels: '{}'
             value: 0
@@ -272,12 +272,12 @@ tests:
     interval: 1m
     input_series:
       - series: 'up{job="fclones", instance="[::1]:9469"}'
-        values: "1x10"
+        values: "1x20"
       - series: 'up{job="fclones", instance="1:9469"}'
-        values: "0x10"
+        values: "0x20"
     promql_expr_test:
       - expr: *down_tile
-        eval_time: 8m
+        eval_time: 18m
         exp_samples: []
 
   # The dashboard's Space freed query, with $instance and its 5m slot filled in.
