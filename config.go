@@ -141,7 +141,7 @@ const (
 func setupLogger() *slog.LevelVar {
 	raw := envx.String(envx.K("LOG_LEVEL"))
 	level, recognized := slogx.ParseLevel(raw, slog.LevelInfo)
-	levelVar := slogx.Setup(slogx.Options{Level: level})
+	levelVar, _ := slogx.Setup(slogx.Options{Level: level, Format: slogx.Text})
 	if !recognized {
 		slog.Warn("unrecognized LOG_LEVEL, defaulting to info", "want", "debug, info, warn or error")
 	}
