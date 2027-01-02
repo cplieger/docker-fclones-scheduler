@@ -624,19 +624,6 @@ func TestLoadConfigAllowUnsafeRejectsInvalidArgSyntax(t *testing.T) {
 	}
 }
 
-func TestLoadConfigErrorOnInvalidScanTimeout(t *testing.T) {
-	setCleanFclonesEnv(t)
-	t.Setenv("SCAN_TIMEOUT", "not-a-duration")
-
-	_, err := loadConfig()
-	if err == nil {
-		t.Fatal("expected error for invalid scan timeout")
-	}
-	if !strings.Contains(err.Error(), "invalid SCAN_TIMEOUT") {
-		t.Errorf("error = %q, want to contain 'invalid SCAN_TIMEOUT'", err)
-	}
-}
-
 func TestLoadConfigScanTimeoutNonPositive(t *testing.T) {
 	t.Run("zero disables the per-phase timeout", func(t *testing.T) {
 		for _, v := range []string{"0", "0s"} {
@@ -650,22 +637,6 @@ func TestLoadConfigScanTimeoutNonPositive(t *testing.T) {
 			if cfg.PhaseTimeout != 0 {
 				t.Errorf("PhaseTimeout = %v for %q, want 0 (no timeout)", cfg.PhaseTimeout, v)
 			}
-		}
-	})
-
-	t.Run("negative is rejected", func(t *testing.T) {
-		setCleanFclonesEnv(t)
-		t.Setenv("SCAN_TIMEOUT", "-1h")
-
-		_, err := loadConfig()
-		if err == nil {
-			t.Fatal("expected error for negative scan timeout")
-		}
-		if !strings.Contains(err.Error(), "invalid SCAN_TIMEOUT") {
-			t.Errorf("error = %q, want to contain 'invalid SCAN_TIMEOUT'", err)
-		}
-		if strings.Contains(err.Error(), "-1h") {
-			t.Errorf("error = %q carries the rejected value", err)
 		}
 	})
 }
@@ -690,12 +661,12 @@ func TestLoadConfigRejectedValuesStayOutOfErrorsAndLogs(t *testing.T) {
 		wantErr         string // "" means the start goes on, at the default
 	}{
 		{
-			env: "SCAN_TIMEOUT", value: canary, msg: "invalid SCAN_TIMEOUT", level: slog.LevelError,
-			keys: []string{logKeyOutcome, "error"}, wantErr: errInvalidScanTimeout.Error(),
+			env: "SCAN_TIMEOUT", value: canary, msg: "invalid SCAN_TIMEOUT, using its default", level: slog.LevelWarn,
+			keys: []string{"want", "default"}, attrs: map[string]string{"default": "12h0m0s"},
 		},
 		{
-			env: "SCAN_TIMEOUT", value: "-7h13m", leak: []string{"7h13m"}, msg: "invalid SCAN_TIMEOUT", level: slog.LevelError,
-			keys: []string{logKeyOutcome, "error"}, wantErr: errInvalidScanTimeout.Error(),
+			env: "SCAN_TIMEOUT", value: "-7h13m", leak: []string{"7h13m"}, msg: "invalid SCAN_TIMEOUT, using its default", level: slog.LevelWarn,
+			keys: []string{"want", "default"}, attrs: map[string]string{"default": "12h0m0s"},
 		},
 		{
 			env: "SCAN_INTERVAL", value: canary, msg: "scheduler.interval.unreadable", level: slog.LevelError,
@@ -770,6 +741,8 @@ func TestLoadConfigRejectedValuesStayOutOfErrorsAndLogs(t *testing.T) {
 				t.Fatalf("loadConfig error = %v, want the start to go on", err)
 			case tc.wantErr == "" && tc.env == "SCAN_INTERVAL" && (cfg.Interval != defaultInterval || cfg.Mode != modeBuiltin):
 				t.Errorf("SCAN_INTERVAL=%q gave %s %s, want the %s default in built-in mode", tc.value, cfg.Interval, cfg.Mode, defaultInterval)
+			case tc.wantErr == "" && tc.env == "SCAN_TIMEOUT" && cfg.PhaseTimeout != defaultScanTimeout:
+				t.Errorf("SCAN_TIMEOUT=%q gave %s, want the %s default", tc.value, cfg.PhaseTimeout, defaultScanTimeout)
 			case tc.wantErr != "" && err == nil:
 				t.Fatal("loadConfig accepted the value, want a refusal")
 			case tc.wantErr != "" && !strings.Contains(err.Error(), tc.wantErr):
@@ -1110,8 +1083,6 @@ func TestLoadConfigTagsConfigErrorOutcome(t *testing.T) {
 		unsafe bool
 	}{
 		{"invalid action", "FCLONES_ACTION", "shell", false},
-		{"unparseable scan timeout", "SCAN_TIMEOUT", "not-a-duration", false},
-		{"negative scan timeout", "SCAN_TIMEOUT", "-1h", false},
 		{"dangerous flag", "FCLONES_ARGS", "--transform /bin/rm", false},
 		{"invalid arg syntax", "FCLONES_ARGS", "--path \"/unterminated", true},
 	}

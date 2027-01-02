@@ -151,7 +151,7 @@ fclones skips empty files and checks files of every other size. To leave small f
 
 ## Time limits
 
-`SCAN_TIMEOUT` applies to the scan and to the action separately, `12h` each by default. A phase that runs longer is stopped and the run fails. Raise it for a large library whose first scan takes longer than 12 hours, or set `0` for no limit. A negative or unreadable value stops the container at start.
+`SCAN_TIMEOUT` applies to the scan and to the action separately, `12h` each by default. A phase that runs longer is stopped and the run fails. Raise it for a large library whose first scan takes longer than 12 hours, or set `0` for no limit. With a negative value, or one it cannot read, the container starts with the default of `12h` and logs a warning that names `SCAN_TIMEOUT`.
 
 ## A slow first scan
 

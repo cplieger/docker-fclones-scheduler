@@ -152,37 +152,24 @@ func setupLogger() {
 // envFclonesArgs is the setting whose options go to the scan.
 const envFclonesArgs = "FCLONES_ARGS"
 
-// errInvalidScanTimeout is the one refusal for a malformed and a negative
-// SCAN_TIMEOUT: envx accepts a negative duration, and its reason does not say
-// that zero means no timeout. It names the form, never the value, because an
-// operator can paste a credential into the wrong variable and this error
-// reaches the log.
-var errInvalidScanTimeout = errors.New("invalid SCAN_TIMEOUT: want zero (no timeout) or a positive Go duration such as 12h")
-
 // scanTimeoutKey is read at start and by the built-in health probe.
 var scanTimeoutKey = envx.K("SCAN_TIMEOUT")
 
 // allowUnsafeArgsKey switches the argument guardrails off.
 var allowUnsafeArgsKey = envx.K("ALLOW_UNSAFE_ARGS")
 
-// loadScanTimeout reads SCAN_TIMEOUT via envx.DurationStrict, defaulting to
-// defaultScanTimeout when unset. Zero disables the per-phase deadline. A
-// negative value is rejected as a likely typo rather than silently bricking
-// the container with an already-expired context.
-func loadScanTimeout() (time.Duration, error) {
-	scanTimeout, ok, err := envx.DurationStrict(scanTimeoutKey)
-	if err != nil {
-		slog.Error("invalid SCAN_TIMEOUT", logKeyOutcome, "config_error", "error", errInvalidScanTimeout)
-		return 0, errInvalidScanTimeout
+// readScanTimeout reads SCAN_TIMEOUT for the start and for the health probe, so both
+// count the same. Zero means no limit. ok is false for a value that cannot be used,
+// in whose place the default counts.
+func readScanTimeout() (timeout time.Duration, ok bool) {
+	timeout, set, err := envx.DurationStrict(scanTimeoutKey)
+	switch {
+	case err != nil, timeout < 0:
+		return defaultScanTimeout, false
+	case !set:
+		return defaultScanTimeout, true
 	}
-	if !ok {
-		return defaultScanTimeout, nil
-	}
-	if scanTimeout < 0 {
-		slog.Error("invalid SCAN_TIMEOUT", logKeyOutcome, "config_error", "error", errInvalidScanTimeout)
-		return 0, errInvalidScanTimeout
-	}
-	return scanTimeout, nil
+	return timeout, true
 }
 
 func loadConfig() (config, error) {
@@ -207,9 +194,10 @@ func loadConfig() (config, error) {
 			"remedy", "set FCLONES_SCAN_PATHS to at least one directory to scan, such as "+scanDir)
 	}
 
-	scanTimeout, timeoutErr := loadScanTimeout()
-	if timeoutErr != nil {
-		return config{}, timeoutErr
+	scanTimeout, ok := readScanTimeout()
+	if !ok {
+		slog.Warn("invalid SCAN_TIMEOUT, using its default",
+			"want", "a positive Go duration such as 12h, or 0 for no limit", "default", scanTimeout.String())
 	}
 
 	// SCAN_INTERVAL sets the built-in cadence; see parseInterval for sentinels.

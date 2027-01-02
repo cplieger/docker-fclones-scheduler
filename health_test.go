@@ -60,7 +60,8 @@ func TestProbeLease(t *testing.T) {
 		{name: "external mode keeps no deadline", interval: "off"},
 		{name: "run-once keeps no deadline", interval: "0"},
 		{name: "unbounded phase timeout disarms", interval: "1h", timeout: "0"},
-		{name: "invalid timeout disarms quietly", interval: "1h", timeout: "not-a-duration"},
+		{name: "unreadable timeout counts as the default", interval: "1h", timeout: "not-a-duration", want: 2*time.Hour + 2*defaultScanTimeout},
+		{name: "negative timeout counts as the default", interval: "1h", timeout: "-1h", want: 2*time.Hour + 2*defaultScanTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("SCAN_INTERVAL", tc.interval)
