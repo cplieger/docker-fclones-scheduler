@@ -6,7 +6,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/cplieger/go/core/envx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/scheduler/v3"
 )
@@ -17,8 +16,8 @@ import (
 var healthMarkerPath = health.MarkerPath("docker-fclones-scheduler")
 
 // probeLease returns the lease the health subcommand arms, the one
-// healthLease derives. An invalid env value disarms it (0) rather than
-// risking a false-unhealthy restart loop.
+// healthLease derives from the settings the start uses, defaults in the place of
+// a wrong value included.
 func probeLease() time.Duration {
 	quiet := slog.New(slog.DiscardHandler)
 	s := scheduler.ParseInterval(os.Getenv("SCAN_INTERVAL"), defaultInterval,
@@ -27,13 +26,7 @@ func probeLease() time.Duration {
 	if s.Mode != scheduler.ModeBuiltin {
 		return 0
 	}
-	timeout, ok, err := envx.DurationStrict(scanTimeoutKey)
-	if err != nil {
-		return 0
-	}
-	if !ok {
-		timeout = defaultScanTimeout
-	}
+	timeout, _ := readScanTimeout()
 	return healthLease(modeBuiltin, s.Interval, timeout)
 }
 

@@ -157,10 +157,14 @@ var errStartStopped = errors.New("start stopped by a signal")
 // with the loaded config, so run can apply the mode's stop rule; a stop after
 // a passing check is serve's.
 func bootstrap(ctx context.Context) (config, error) {
-	setupLogger()
+	levelVar := setupLogger()
 	lifecycle.Begin(nil, "docker-fclones-scheduler", version)
 
+	// A setting that falls back to its default says so whatever LOG_LEVEL is.
+	level := levelVar.Level()
+	levelVar.Set(min(level, slog.LevelWarn))
 	cfg, err := loadConfig()
+	levelVar.Set(level)
 	if err != nil {
 		return config{}, err
 	}
