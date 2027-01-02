@@ -118,7 +118,7 @@ func runThrough(t *testing.T, p *runPath) pathRun {
 	}
 
 	var buf bytes.Buffer
-	handler, _ := slogx.NewHandler(slogx.Options{Output: &buf})
+	handler, _, _ := slogx.NewHandler(slogx.Options{Output: &buf, Format: slogx.Text})
 	capture.SwapDefault(t, slog.New(handler))
 
 	st := health.NewStatus()
