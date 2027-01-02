@@ -799,7 +799,7 @@ func TestSetupLogger_rejectedLevelStaysOutOfStderr(t *testing.T) {
 	const canary = "pasted-credential-canary"
 	capture.SwapDefault(t, slog.Default())
 	t.Setenv("LOG_LEVEL", canary)
-	out := stderrOf(t, setupLogger)
+	out := stderrOf(t, func() { setupLogger() })
 	var line string
 	for l := range strings.Lines(out) {
 		if strings.Contains(l, `msg="unrecognized LOG_LEVEL, defaulting to info"`) {
@@ -817,6 +817,27 @@ func TestSetupLogger_rejectedLevelStaysOutOfStderr(t *testing.T) {
 	}
 	if !slog.Default().Enabled(t.Context(), slog.LevelInfo) || slog.Default().Enabled(t.Context(), slog.LevelDebug) {
 		t.Error("unrecognized LOG_LEVEL did not fall back to info")
+	}
+}
+
+// A setting that falls back to its default says so under every LOG_LEVEL, which
+// counts again once the settings are read.
+func TestBootstrapTellsAFallbackUnderEveryLevel(t *testing.T) {
+	capture.SwapDefault(t, slog.Default())
+	setCleanFclonesEnv(t)
+	t.Setenv("LOG_LEVEL", "error")
+	t.Setenv("SCAN_TIMEOUT", "-7h13m")
+	out := stderrOf(t, func() { _, _ = bootstrap(t.Context()) })
+
+	want := ` level=WARN msg="invalid SCAN_TIMEOUT, using its default" want="a positive Go duration such as 12h, or 0 for no limit" default=12h0m0s` + "\n"
+	if strings.Count(out, "level=WARN") != 1 || !strings.Contains(out, want) {
+		t.Errorf("stderr = %q, want one warning, %q", out, want)
+	}
+	if strings.Contains(out, "7h13m") || strings.Contains(out, "level=INFO") {
+		t.Errorf("stderr = %q, want no value and no line below the level", out)
+	}
+	if slog.Default().Enabled(t.Context(), slog.LevelWarn) {
+		t.Error("LOG_LEVEL=error no longer counts after the settings are read")
 	}
 }
 

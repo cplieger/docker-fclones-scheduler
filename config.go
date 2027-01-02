@@ -138,13 +138,14 @@ const (
 
 // setupLogger installs a slog text handler that emits canonical logfmt
 // (`time=... level=... msg=... k=v`) to stderr.
-func setupLogger() {
+func setupLogger() *slog.LevelVar {
 	raw := envx.String(envx.K("LOG_LEVEL"))
 	level, recognized := slogx.ParseLevel(raw, slog.LevelInfo)
-	slogx.Setup(slogx.Options{Level: level})
+	levelVar := slogx.Setup(slogx.Options{Level: level})
 	if !recognized {
 		slog.Warn("unrecognized LOG_LEVEL, defaulting to info", "want", "debug, info, warn or error")
 	}
+	return levelVar
 }
 
 // --- Environment ---
