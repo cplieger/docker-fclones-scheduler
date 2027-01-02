@@ -16,13 +16,13 @@ groups:
       # target that is gone. Use an exact job matcher, never a regex.
       - alert: FclonesDown
         expr: up{job="fclones"} == 0 or absent(up{job="fclones"})
-        for: 5m
+        for: 15m
         labels:
-          severity: warning
+          severity: critical
         annotations:
           summary: "docker-fclones-scheduler is not being scraped"
           description: >
-            No successful scrape for 5m: the container is stopped, crash-looping
+            No successful scrape for 15m: the container is stopped, crash-looping
             or refusing to start, or the scrape cannot reach METRICS_LISTEN_ADDR.
             Check the container's state and its last ERROR line.
       # The timestamp guard keeps a fresh install quiet until its first run.
